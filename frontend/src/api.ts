@@ -1,0 +1,48 @@
+export const typeNames: Record<string, string> = { paper: '论文', patent: '专利', project: '科研项目', award: '获奖' }
+export const detailNames: Record<string, string> = {
+  doi: 'DOI', source_identifiers: '来源标识', journal_or_conference: '期刊或会议', publication_date: '发表日期',
+  volume: '卷', issue: '期', pages: '页码', publication_type: '论文类型', patent_no: '专利号',
+  application_no: '申请号', publication_no: '公开号', country_region: '国家或地区', patent_type: '专利类型',
+  application_date: '申请日期', grant_date: '授权日期', classification_codes: '分类号', applicant_names: '申请人',
+  legal_status: '法律状态', status_observed_at: '状态观测时间', approval_no: '项目批准号',
+  project_category: '项目类别', funding_body: '资助主体', funding_amount: '公开经费', funding_currency: '币种',
+  host_institution_names: '依托机构', principal_source_name: '来源负责人', start_date: '开始日期',
+  end_date: '结束日期', project_status: '项目状态', award_name: '奖项名称', award_level: '获奖等级',
+  award_year: '获奖年度', awarding_body: '颁奖主体', certificate_or_notice_no: '证书或公告号',
+  awarded_work_name: '获奖成果', recipient_institution_names: '完成单位',
+}
+export interface Achievement {
+  id: string
+  title: string
+  achievement_type: string
+  year: number | null
+  synthetic: boolean
+  version: string
+  updated_at: string
+  open_access_status: string
+}
+export interface Detail extends Achievement {
+  abstract: string | null
+  type_details: Record<string, unknown>
+  authors: { id: string; name: string; order: number | null; role: string }[]
+  sources: { name: string; url: string | null; ingested_at: string }[]
+}
+export interface Statistics {
+  total: number
+  by_type: Record<string, number>
+  by_year: { year: number; count: number }[]
+  definition: string
+  generated_at: string
+}
+export async function get<T>(path: string): Promise<T> {
+  const response = await fetch('/api' + path)
+  if (!response.ok) {
+    let message = '请求失败，请确认本地服务已启动'
+    try {
+      const data = await response.json()
+      if (typeof data.detail === 'string') message = data.detail
+    } catch { /* retain the readable fallback */ }
+    throw new Error(message)
+  }
+  return response.json()
+}

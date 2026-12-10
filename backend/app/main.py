@@ -1,0 +1,136 @@
+"""Public read API. Only approved-source, published metadata is projected."""
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import and_, exists, func, or_, select
+
+from .db import engine, tables
+
+app = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'],
+    allow_methods=['GET'],
+    allow_headers=['Content-Type'],
+)
+
+
+def connection():
+    with engine().connect() as value:
+        yield value
+
+
+def public_condition(t):
+    a, link, raw, source = (t[name] for name in ('achievement', 'achievement_source', 'source_record', 'data_source'))
+    permitted_source = exists(
+        select(link.c.achievement_id)
+        .select_from(link.join(raw).join(source))
+        .where(link.c.achievement_id == a.c.id, source.c.license_status == 'APPROVED')
+    )
+    return and_(a.c.publication_status == 'PUBLISHED', a.c.merged_into_id.is_(None), permitted_source)
+
+
+def summary(row):
+    return {
+        'id': str(row.id), 'title': row.title, 'achievement_type': row.achievement_type,
+        'year': row.year, 'open_access_status': row.open_access_status,
+        'synthetic': bool(row.synthetic), 'version': str(row.version),
+        'updated_at': row.updated_at.replace(tzinfo=timezone.utc).isoformat(),
+    }
+
+
+@app.get('/api/health')
+def health(db=Depends(connection)):
+    db.execute(select(1))
+    return {'status': 'ok', 'service': 'AASP', 'database': 'mysql', 'version': '0.1.0'}
+
+
+@app.get('/api/achievements')
+def achievements(
+    q: str = Query('', max_length=200),
+    achievement_type: Literal['paper', 'patent', 'project', 'award'] | None = None,
+    year: int | None = Query(None, ge=1900, le=datetime.now().year + 1),
+    open_access: Literal['OPEN', 'CLOSED', 'UNKNOWN'] | None = None,
+    sort: Literal['newest', 'oldest'] = 'newest',
+    page: int = Query(1, ge=1, le=10000),
+    page_size: int = Query(20, ge=1, le=100),
+    db=Depends(connection),
+):
+    t = tables()
+    a, rel, scholar = (t[name] for name in ('achievement', 'achievement_scholar', 'scholar'))
+    conditions = [public_condition(t)]
+    if q.strip():
+        author_match = exists(
+            select(rel.c.id).select_from(rel.join(scholar))
+            .where(rel.c.achievement_id == a.c.id, scholar.c.name.contains(q.strip(), autoescape=True))
+        )
+        conditions.append(or_(a.c.title.contains(q.strip(), autoescape=True), author_match))
+    if achievement_type:
+        conditions.append(a.c.achievement_type == achievement_type)
+    if year:
+        conditions.append(a.c.year == year)
+    if open_access:
+        conditions.append(a.c.open_access_status == open_access)
+    order = a.c.year.desc() if sort == 'newest' else a.c.year.asc()
+    rows = db.execute(
+        select(a).where(*conditions).order_by(a.c.year.is_(None), order, a.c.id.asc())
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    total = db.execute(select(func.count()).select_from(a).where(*conditions)).scalar_one()
+    return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
+
+
+@app.get('/api/achievements/{achievement_id}')
+def achievement_detail(achievement_id: int, db=Depends(connection)):
+    t = tables()
+    a = t['achievement']
+    row = db.execute(select(a).where(a.c.id == achievement_id, public_condition(t))).first()
+    if not row:
+        raise HTTPException(404, '成果不存在或当前不可公开访问')
+    rel, scholar, mapping, raw, source = (t[n] for n in ('achievement_scholar', 'scholar', 'achievement_source', 'source_record', 'data_source'))
+    authors = db.execute(
+        select(scholar.c.id, scholar.c.name, rel.c.author_order, rel.c.relation_role)
+        .select_from(rel.join(scholar)).where(rel.c.achievement_id == achievement_id)
+        .order_by(rel.c.author_order.is_(None), rel.c.author_order, rel.c.id)
+    ).all()
+    sources = db.execute(
+        select(source.c.name, raw.c.source_url, raw.c.last_ingested_at)
+        .select_from(mapping.join(raw).join(source))
+        .where(mapping.c.achievement_id == achievement_id, source.c.license_status == 'APPROVED')
+    ).all()
+    return {
+        **summary(row), 'abstract': row.abstract_text, 'type_details': row.type_details,
+        'authors': [{'id': str(author.id), 'name': author.name, 'order': author.author_order, 'role': author.relation_role} for author in authors],
+        'sources': [{'name': s.name, 'url': s.source_url if (s.source_url or '').startswith('https://') else None,
+                     'ingested_at': s.last_ingested_at.replace(tzinfo=timezone.utc).isoformat()} for s in sources],
+    }
+
+
+@app.get('/api/scholars/{scholar_id}')
+def scholar_detail(scholar_id: int, db=Depends(connection)):
+    t = tables()
+    scholar, portal, a, rel = (t[n] for n in ('scholar', 'scholar_portal', 'achievement', 'achievement_scholar'))
+    person = db.execute(select(scholar.c.id, scholar.c.name, scholar.c.research_interests)
+                        .select_from(scholar.join(portal)).where(scholar.c.id == scholar_id, portal.c.public.is_(True))).first()
+    if not person:
+        raise HTTPException(404, '学者门户不存在或当前不可公开访问')
+    items = db.execute(select(a).select_from(a.join(rel)).where(rel.c.scholar_id == scholar_id, public_condition(t))
+                       .order_by(a.c.year.desc(), a.c.id)).all()
+    return {'id': str(person.id), 'name': person.name, 'interests': person.research_interests or [],
+            'items': [summary(row) for row in items]}
+
+
+@app.get('/api/statistics')
+def statistics(db=Depends(connection)):
+    t = tables()
+    a = t['achievement']
+    rows = db.execute(select(a.c.achievement_type, func.count().label('count'))
+                      .where(public_condition(t)).group_by(a.c.achievement_type)).all()
+    years = db.execute(select(a.c.year, func.count().label('count')).where(public_condition(t), a.c.year.is_not(None))
+                       .group_by(a.c.year).order_by(a.c.year)).all()
+    return {'total': sum(r.count for r in rows), 'by_type': {r.achievement_type: r.count for r in rows},
+            'by_year': [{'year': r.year, 'count': r.count} for r in years],
+            'definition': '已发布且具有许可明确来源的规范成果，每个成果ID计一次',
+            'generated_at': datetime.now(timezone.utc).isoformat()}
