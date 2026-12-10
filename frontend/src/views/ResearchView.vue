@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { get, typeNames, detailNames, type Achievement, type Detail, type Statistics } from '../api'
+import { get, typeNames, detailNames, type Achievement, type Detail, type Statistics, type PublicScholar } from '../api'
 
 const route = useRoute()
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest')
@@ -9,7 +9,7 @@ const page = ref(1), total = ref(0), items = ref<Achievement[]>([])
 const busy = ref(false), error = ref('')
 const stats = ref<Statistics | null>(null)
 const detail = ref<Detail | null>(null)
-const person = ref<{ name: string; items: Achievement[] } | null>(null)
+const person = ref<PublicScholar | null>(null)
 const mode = computed(() => String(route.name))
 const largestYear = computed(() => Math.max(1, ...(stats.value?.by_year.map(row => row.count) ?? [])))
 let request = 0
@@ -55,7 +55,7 @@ watch(() => route.fullPath, async () => {
       const result = await get<Detail>('/achievements/' + route.params.id)
       if (sequence === request) detail.value = result
     } else if (mode.value === 'scholar') {
-      const result = await get<{ name: string; items: Achievement[] }>('/scholars/' + route.params.id)
+      const result = await get<PublicScholar>('/scholars/' + route.params.id)
       if (sequence === request) person.value = result
     } else {
       const result = await get<Statistics>('/statistics')
@@ -116,7 +116,7 @@ watch(() => route.fullPath, async () => {
       <template v-if="detail.abstract"><h2>摘要</h2><p>{{ detail.abstract }}</p></template>
       <h2>来源与追溯</h2><div v-for="source in detail.sources" :key="source.name"><a v-if="source.url" :href="source.url" target="_blank" rel="noopener noreferrer" class="source-link">{{ source.name }}</a><span v-else>{{ source.name }}</span><p class="muted">获取于 {{ new Date(source.ingested_at).toLocaleString() }}</p></div>
     </article>
-    <template v-else-if="person"><section class="hero"><div class="eyebrow">Researcher Profile</div><h1>{{ person.name }}</h1><p class="muted">根据公开来源建立的学者记录 · 已公开成果 {{ person.items.length }} 项</p></section><article v-for="item in person.items" :key="item.id" class="result-card"><div class="card-top">{{ typeNames[item.achievement_type] }} · {{ item.year }}</div><h2><RouterLink :to="'/achievements/'+item.id">{{ item.title }}</RouterLink></h2></article></template>
+    <template v-else-if="person"><section class="hero"><div class="eyebrow">Researcher Profile</div><h1>{{ person.name }}</h1><p class="muted">根据公开来源建立的学者记录 · 已公开成果 {{ person.items.length }} 项</p><p v-if="person.public_bio" class="bio-text">{{ person.public_bio }}</p><p v-if="person.interests.length">研究兴趣：{{ person.interests.join('、') }}</p><p v-if="person.homepage_url"><a :href="person.homepage_url" target="_blank" rel="noopener noreferrer" class="source-link">个人主页</a></p><span v-if="person.claimed" class="role-badge">已认领</span><RouterLink v-else :to="'/scholars/' + person.id + '/claim'" class="secondary-button">认领此门户</RouterLink></section><article v-for="item in person.items" :key="item.id" class="result-card"><div class="card-top">{{ typeNames[item.achievement_type] }} · {{ item.year }}</div><h2><RouterLink :to="'/achievements/'+item.id">{{ item.title }}</RouterLink></h2></article></template>
     <template v-else-if="stats && mode === 'overview'"><section class="hero"><div class="eyebrow">Collection Overview</div><h1>数据概览</h1><p class="muted">按当前可公开的规范成果统计，展示数据覆盖范围。</p></section><div class="overview-grid"><section v-for="(name,key) in typeNames" :key="key" class="metric"><p class="muted">{{ name }}</p><div class="big-number">{{ stats.by_type[key] ?? 0 }}</div></section></div><section class="detail"><h2>年度成果分布</h2><div v-for="row in stats.by_year" :key="row.year" class="bar-row"><span>{{ row.year }}</span><div class="bar-track"><div class="bar" :style="{width:row.count/largestYear*100+'%'}"></div></div><span>{{ row.count }}</span></div><p v-if="stats.total<30" class="note">样本有限。</p><p class="note">{{ stats.definition }}。生成于 {{ new Date(stats.generated_at).toLocaleString() }}。</p></section></template>
   </template>
 </template>

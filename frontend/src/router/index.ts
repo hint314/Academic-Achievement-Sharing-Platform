@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import ResearchView from '../views/ResearchView.vue'
+import { auth, refreshIdentity } from '../auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -7,8 +8,27 @@ const router = createRouter({
     { path: '/', name: 'search', component: ResearchView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
     { path: '/scholars/:id', name: 'scholar', component: ResearchView },
+    { path: '/scholars/:id/claim', name: 'claim-create', component: () => import('../views/ClaimCreateView.vue'), meta: { requiresAuth: true } },
     { path: '/overview', name: 'overview', component: ResearchView },
+    { path: '/login', name: 'login', component: () => import('../views/AuthView.vue') },
+    { path: '/register', name: 'register', component: () => import('../views/AuthView.vue') },
+    { path: '/account', name: 'account', component: () => import('../views/AccountView.vue'), meta: { requiresAuth: true } },
+    { path: '/account/portals/:id', name: 'portal-access', component: () => import('../views/PortalAccessView.vue'), meta: { requiresAuth: true } },
+    { path: '/admin/accounts', name: 'admin-accounts', component: () => import('../views/AdminAccountsView.vue'), meta: { requiresAuth: true, adminOnly: true } },
+    { path: '/claims', name: 'my-claims', component: () => import('../views/ClaimListView.vue'), meta: { requiresAuth: true } },
+    { path: '/claims/:id', name: 'my-claim', component: () => import('../views/ClaimDetailView.vue'), meta: { requiresAuth: true } },
+    { path: '/admin/claims', name: 'admin-claims', component: () => import('../views/ClaimListView.vue'), meta: { requiresAuth: true, adminOnly: true } },
+    { path: '/admin/claims/:id', name: 'admin-claim', component: () => import('../views/ClaimDetailView.vue'), meta: { requiresAuth: true, adminOnly: true } },
+    { path: '/forbidden', name: 'forbidden', component: () => import('../views/ForbiddenView.vue') },
   ],
+})
+
+router.beforeEach(async to => {
+  if (!auth.ready || to.meta.requiresAuth) {
+    try { await refreshIdentity() } catch { /* Public browsing remains available if account service is down. */ }
+  }
+  if (to.meta.requiresAuth && !auth.session) return { name: 'login', query: { next: to.fullPath } }
+  if (to.meta.adminOnly && auth.session?.account.role !== 'ADMIN') return { name: 'forbidden' }
 })
 
 export default router

@@ -4,6 +4,13 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $runtime = Join-Path $projectRoot 'runtime'
 $python = Join-Path $projectRoot '.venv/Scripts/python.exe'
 $mysqlBin = 'C:/Program Files/MySQL/MySQL Server 8.0/bin'
+function Test-LocalMySql {
+    # Windows PowerShell 5.1 turns redirected native stderr into error records.
+    # A stopped database is an expected result during this readiness check.
+    $ErrorActionPreference = 'SilentlyContinue'
+    & "$mysqlBin/mysqladmin.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root --connect-timeout=1 ping 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
 if (-not (Test-Path $python)) { throw 'Create .venv and install backend/requirements.txt first.' }
 if (-not (Test-Path "$mysqlBin/mysqld.exe")) { throw 'Install MySQL 8.0.16+ or configure DATABASE_URL for an existing instance.' }
 New-Item -ItemType Directory -Force $runtime | Out-Null
@@ -28,16 +35,14 @@ if ($newDatabase) {
 }
 $env:MYSQL_PWD = $settings['AASP_LOCAL_ROOT_PASSWORD']
 if ($newDatabase) { $env:MYSQL_PWD = '' }
-& "$mysqlBin/mysqladmin.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root --connect-timeout=1 ping 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
+if (-not (Test-LocalMySql)) {
     $arguments = @('--no-defaults', ('--datadir="' + $data + '"'), '--port=33077', '--bind-address=127.0.0.1', '--mysqlx=OFF', '--console')
     $process = Start-Process "$mysqlBin/mysqld.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardError "$runtime/mysql.log"
     $process.Id | Set-Content "$runtime/mysql.pid"
     $ready = $false
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 250
-        & "$mysqlBin/mysqladmin.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root --connect-timeout=1 ping 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+        if (Test-LocalMySql) { $ready = $true; break }
     }
     if (-not $ready) { throw 'Local MySQL failed to start. See runtime/mysql.log.' }
 }

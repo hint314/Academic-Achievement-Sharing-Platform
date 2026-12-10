@@ -19,10 +19,17 @@ Get-Content (Join-Path $projectRoot '.env') | ForEach-Object {
     if ($_ -match '^([A-Z_]+)=(.*)$') { $settings[$matches[1]] = $matches[2] }
 }
 $mysql = 'C:/Program Files/MySQL/MySQL Server 8.0/bin'
+function Get-LocalMySqlDataDirectory {
+    # A stopped database is expected when stop-local is called again.
+    $ErrorActionPreference = 'SilentlyContinue'
+    $directory = & "$mysql/mysql.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root --connect-timeout=1 --batch --skip-column-names -e 'SELECT @@datadir' 2>$null
+    if ($LASTEXITCODE -eq 0) { return $directory }
+    return $null
+}
 $env:MYSQL_PWD = $settings['AASP_LOCAL_ROOT_PASSWORD']
 try {
-    $directory = & "$mysql/mysql.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root --batch --skip-column-names -e 'SELECT @@datadir' 2>$null
-    if ($LASTEXITCODE -eq 0) {
+    $directory = Get-LocalMySqlDataDirectory
+    if ($directory) {
         $expected = Join-Path $env:LOCALAPPDATA 'AASP/mysql'
         if ([IO.Path]::GetFullPath($directory.Trim()).TrimEnd('\','/') -ne [IO.Path]::GetFullPath($expected).TrimEnd('\','/')) { throw 'Another MySQL instance occupies port 33077.' }
         & "$mysql/mysqladmin.exe" --no-defaults --host=127.0.0.1 --port=33077 --user=root shutdown

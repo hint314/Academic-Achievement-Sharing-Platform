@@ -25,13 +25,13 @@ def database_url():
     load_environment()
     value = os.getenv('DATABASE_URL')
     if not value:
-        raise RuntimeError('DATABASE_URL is required. Run scripts/start-local.ps1 first.')
+        raise RuntimeError('DATABASE_URL is required. Run scripts/start-local.cmd first.')
     return make_url(value)
 
 
 @lru_cache
 def engine():
-    return create_engine(database_url(), pool_pre_ping=True, connect_args={
+    return create_engine(database_url(), pool_pre_ping=True, hide_parameters=True, connect_args={
         'connect_timeout': 5, 'init_command': "SET time_zone = '+00:00'",
     })
 
@@ -41,6 +41,11 @@ def tables():
     metadata = MetaData()
     metadata.reflect(bind=engine())
     return metadata.tables
+
+
+def connection():
+    with engine().connect() as value:
+        yield value
 
 
 def migrate():

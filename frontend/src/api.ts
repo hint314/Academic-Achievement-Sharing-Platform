@@ -34,15 +34,31 @@ export interface Statistics {
   definition: string
   generated_at: string
 }
-export async function get<T>(path: string): Promise<T> {
-  const response = await fetch('/api' + path)
+export interface PublicScholar {
+  id: string; name: string; items: Achievement[]; portal_id: string; claimed: boolean
+  public_bio: string | null; interests: string[]; homepage_url: string | null
+}
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch('/api' + path, { ...options, credentials: 'same-origin' })
   if (!response.ok) {
     let message = '请求失败，请确认本地服务已启动'
     try {
       const data = await response.json()
       if (typeof data.detail === 'string') message = data.detail
     } catch { /* retain the readable fallback */ }
-    throw new Error(message)
+    throw new ApiError(message, response.status)
   }
   return response.json()
+}
+
+export function get<T>(path: string): Promise<T> { return request<T>(path) }
+
+export function write<T>(path: string, body: unknown, csrf?: string, method = 'POST'): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-AASP-Client': 'web' }
+  if (csrf) headers['X-CSRF-Token'] = csrf
+  return request<T>(path, { method, headers, body: JSON.stringify(body) })
 }

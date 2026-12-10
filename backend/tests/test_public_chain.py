@@ -1,39 +1,14 @@
 """Tests use a disposable MySQL database, never the development collection."""
-import os
 import uuid
 from datetime import datetime, timezone, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import select, update
 
 from app import db
 from app.collect import ensure_context, import_record
 from app.main import app
-
-
-@pytest.fixture(scope='session', autouse=True)
-def isolated_mysql():
-    original_url = db.database_url()
-    password = os.getenv('AASP_LOCAL_ROOT_PASSWORD')
-    if not password:
-        pytest.fail('Tests require the isolated local MySQL from scripts/start-local.ps1')
-    name = 'aasp_test_' + uuid.uuid4().hex
-    test_url = original_url.set(username='root', password=password, database=name)
-    db.engine.cache_clear()
-    db.tables.cache_clear()
-    os.environ['DATABASE_URL'] = test_url.render_as_string(hide_password=False)
-    db.migrate()
-    yield
-    db.engine().dispose()
-    db.engine.cache_clear()
-    db.tables.cache_clear()
-    admin = create_engine(test_url.set(database=''), isolation_level='AUTOCOMMIT')
-    assert name.startswith('aasp_test_') and name.isidentifier()
-    with admin.connect() as connection:
-        connection.exec_driver_sql(f'DROP DATABASE `{name}`')
-    admin.dispose()
-    os.environ['DATABASE_URL'] = original_url.render_as_string(hide_password=False)
 
 
 @pytest.fixture

@@ -1,0 +1,111 @@
+"""Run Edge tests on private ports and a temporary MySQL schema, then clean up."""
+import os
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
+sys.path.insert(0, str(ROOT / 'backend' / 'tests'))
+
+from sqlalchemy import create_engine
+from app import db
+from browser_seed import seed_browser_data
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        return probe.getsockname()[1]
+
+
+def ready(url, process):
+    opener = build_opener(ProxyHandler({}))
+    for _ in range(100):
+        if process.poll() is not None:
+            raise RuntimeError('A QA server exited early. Inspect runtime/browser-qa logs.')
+        try:
+            with opener.open(url, timeout=1) as response:
+                if response.status == 200:
+                    return
+        except (URLError, TimeoutError, ConnectionError):
+            time.sleep(0.2)
+    raise RuntimeError('QA server readiness timeout. Inspect runtime/browser-qa logs.')
+
+
+def main():
+    if sys.platform != 'win32':
+        raise RuntimeError('This local browser runner currently requires Windows and Microsoft Edge.')
+    original = db.database_url()
+    root_password = os.getenv('AASP_LOCAL_ROOT_PASSWORD')
+    if not root_password:
+        raise RuntimeError('Start the local MySQL with scripts/start-local.cmd -NoWeb first.')
+    name = 'aasp_browser_' + uuid.uuid4().hex
+    test_url = original.set(username='root', password=root_password, database=name)
+    os.environ['DATABASE_URL'] = test_url.render_as_string(hide_password=False)
+    runtime = ROOT / 'runtime' / 'browser-qa'
+    runtime.mkdir(parents=True, exist_ok=True)
+    processes, logs = [], []
+    try:
+        db.migrate()
+        environment = {**os.environ, **seed_browser_data()}
+        api_port, ui_port = free_port(), free_port()
+        while ui_port == api_port:
+            ui_port = free_port()
+        api_url, ui_url = f'http://127.0.0.1:{api_port}', f'http://127.0.0.1:{ui_port}'
+        environment.update(AASP_API_TARGET=api_url, AASP_E2E_BASE_URL=ui_url,
+                           AASP_ALLOWED_ORIGINS=','.join([ui_url, api_url]), AASP_COOKIE_SECURE='false',
+                           AASP_QA_OUTPUT=str(runtime))
+        commands = [
+            ([str(ROOT / '.venv' / 'Scripts' / 'python.exe'), '-m', 'uvicorn', 'app.main:app',
+              '--host', '127.0.0.1', '--port', str(api_port)], ROOT / 'backend', api_url + '/api/health'),
+            (['cmd.exe', '/d', '/c', f'npm.cmd run dev -- --port {ui_port} --bypass-lock'],
+             ROOT / 'frontend', ui_url),
+        ]
+        for index, (command, directory, url) in enumerate(commands):
+            log = (runtime / f'server-{index}.log').open('w', encoding='utf-8')
+            logs.append(log)
+            process = subprocess.Popen(command, cwd=directory, env=environment, stdout=log,
+                                       stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+            processes.append(process)
+            ready(url, process)
+        print('Browser QA uses an isolated database and temporary ports. No development accounts are changed.', flush=True)
+        result = subprocess.Popen(['cmd.exe', '/d', '/c', 'npm.cmd run test:e2e'],
+                                  cwd=ROOT / 'frontend', env=environment, creationflags=subprocess.CREATE_NO_WINDOW,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  encoding='utf-8', errors='replace')
+        processes.append(result)
+        output, _ = result.communicate()
+        print(output, end='', flush=True)
+        return result.returncode
+    finally:
+        for process in reversed(processes):
+            if process.poll() is None:
+                subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+                process.wait(timeout=10)
+        for log in logs:
+            log.close()
+        db.engine().dispose()
+        db.engine.cache_clear()
+        db.tables.cache_clear()
+        admin = create_engine(test_url.set(database=''), isolation_level='AUTOCOMMIT')
+        assert name.startswith('aasp_browser_') and name.isidentifier()
+        with admin.connect() as connection:
+            connection.exec_driver_sql(f'DROP DATABASE IF EXISTS `{name}`')
+        admin.dispose()
+        os.environ['DATABASE_URL'] = original.render_as_string(hide_password=False)
+        print('Browser QA servers stopped and temporary database removed.', flush=True)
+
+
+if __name__ == '__main__':
+    # Node's test reporter emits Unicode even when Windows selects a GBK pipe.
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    raise SystemExit(main())

@@ -1,25 +1,45 @@
-"""Public read API. Only approved-source, published metadata is projected."""
+"""Public read API and authenticated account/permission endpoints."""
 from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import and_, exists, func, or_, select
 
-from .db import engine, tables
+from .db import connection, tables
+from .auth import allowed_origins, router as auth_router
+from .claims import router as claims_router
 
 app = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'],
-    allow_methods=['GET'],
-    allow_headers=['Content-Type'],
+    allow_origins=allowed_origins(),
+    allow_credentials=True,
+    allow_methods=['GET', 'POST', 'PATCH'],
+    allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
 )
+app.include_router(auth_router)
+app.include_router(claims_router)
 
 
-def connection():
-    with engine().connect() as value:
-        yield value
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, error):
+    # Never echo rejected passwords, tokens or request bodies in 422 responses.
+    return JSONResponse(status_code=422, content={'detail': '提交内容不符合要求，请检查字段格式和长度',
+        'errors': [{'field': '.'.join(str(part) for part in item['loc']), 'message': item['msg']}
+                   for item in error.errors()]})
+
+
+@app.middleware('http')
+async def private_response_headers(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(('/api/auth/', '/api/me/', '/api/admin/')):
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 def public_condition(t):
@@ -112,13 +132,18 @@ def achievement_detail(achievement_id: int, db=Depends(connection)):
 def scholar_detail(scholar_id: int, db=Depends(connection)):
     t = tables()
     scholar, portal, a, rel = (t[n] for n in ('scholar', 'scholar_portal', 'achievement', 'achievement_scholar'))
-    person = db.execute(select(scholar.c.id, scholar.c.name, scholar.c.research_interests)
+    person = db.execute(select(scholar.c.id, scholar.c.name, scholar.c.research_interests, scholar.c.homepage_url,
+                               portal.c.id.label('portal_id'), portal.c.public_bio)
                         .select_from(scholar.join(portal)).where(scholar.c.id == scholar_id, portal.c.public.is_(True))).first()
     if not person:
         raise HTTPException(404, '学者门户不存在或当前不可公开访问')
     items = db.execute(select(a).select_from(a.join(rel)).where(rel.c.scholar_id == scholar_id, public_condition(t))
                        .order_by(a.c.year.desc(), a.c.id)).all()
+    grant = t['portal_authorization']
+    claimed = db.execute(select(grant.c.portal_id).where(grant.c.portal_id == person.portal_id)).first() is not None
     return {'id': str(person.id), 'name': person.name, 'interests': person.research_interests or [],
+            'portal_id': str(person.portal_id), 'claimed': claimed, 'public_bio': person.public_bio,
+            'homepage_url': person.homepage_url if (person.homepage_url or '').startswith('https://') else None,
             'items': [summary(row) for row in items]}
 
 
