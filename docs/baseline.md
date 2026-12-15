@@ -57,14 +57,12 @@
 
 ## 一次协作变更
 
-按[团队协作规范](../团队协作规范.md)在 GitHub Issue 认领任务并检查已有 PR。Issue 记录实时分工，个人贡献按[模板](../开发日志模板.md)追加，[阶段进度](implementation.md)由协调人汇总。
+按[团队协作规范](../团队协作规范.md)在 GitHub Issue 认领任务并检查已有 PR。Issue 记录实时分工，个人贡献按[填写示例](../开发日志模板.md)追加，[阶段进度](implementation.md)由协调人汇总。
 
 1. 从同一提交建分支，任务中填 `需求编号 / 负责模块 / 接口与表 / 调用方 / 验收例子`。多人改同一资源先指定一位整合人。
 2. 在 SPEC 写出正常、空结果、越权、冲突或重试样例。前端和后端先核对路径、字段类型、可空性及权限。未确定项标为待定，禁止各自引入同义字段。
 3. 接口实现与文档同批提交。修改 FastAPI 参数、请求模型、[响应模型](../backend/app/contracts.py)或路由的 contract 声明，更新前端类型与调用方。保留旧调用方式，破坏性变更须记录迁移窗口、调用方切换和回退方法。
-4. 从仓库根目录运行 `python backend/contract.py`。有意修改契约时先核对差异，再执行 `python backend/contract.py --write`，用 `git diff -- docs/openapi.json` 复核，重新运行检查。合并分支时以合并后的声明重新生成快照。
-5. 按 [README](../README.md) 跑回归。提交说明附需求编号、实际命令、结果、待验证项及人工复核结论。契约检查只比较声明与快照，真实响应、权限与事务由业务测试验证。
+4. 从仓库根目录运行 `.venv/Scripts/python.exe backend/contract.py`。有意修改契约时先核对差异，评审确认后再执行 `.venv/Scripts/python.exe backend/contract.py --write`，用 `git diff -- docs/openapi.json` 复核，重新运行检查。合并分支时以合并后的声明重新生成快照。
+5. 按[验证矩阵](../团队协作规范.md#验证矩阵)选择回归范围。提交说明附需求编号、实际命令、结果、待验证项及人工复核结论。契约检查只比较声明与快照，真实响应、权限与事务由业务测试验证。
 
-### 给 AI 的启动提示
-
-> 先读 AGENTS.md、团队协作规范.md、docs/implementation.md、docs/baseline.md、docs/specs.md 和 docs/openapi.json，检查 Git 状态。仅处理指定需求编号，列出受影响接口、数据表、调用方与验收样例。发现既有契约冲突先报告具体差异。复用现有模块，完成后校验契约并运行对应测试，列出变更和未验证项，按模板追加本人开发日志。
+AI 从 [AGENTS.md](../AGENTS.md) 按任务定位资料。分派工作可复制[任务卡](../团队协作规范.md#给-ai-的任务卡)。

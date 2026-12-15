@@ -2,9 +2,8 @@
 
 ## 团队与 AI 开发入口
 
-开工前按[团队协作规范](团队协作规范.md)在 [GitHub Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues) 认领任务，查看[阶段进度](docs/implementation.md)和[待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls)。提审前按[日志示例](开发日志模板.md)在自己的文件末尾追加记录。首次使用请复制[空白模板](开发日志/_模板.md)。
-
-开工先看[设计基线与第 5 次作业差异](docs/baseline.md)，按需求编号查看[模块 SPEC 和验收样例](docs/specs.md)。联调使用[当前 OpenAPI 契约](docs/openapi.json)或运行服务的 `/docs`。规划能力见 SPEC，接入前先确认对应操作已进入契约。
+- 组员从[团队协作规范](团队协作规范.md)进入，查看 [Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues)、[待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls)与[阶段进度](docs/implementation.md)。首次记录请复制[空白日志](开发日志/_模板.md)，参考[填写示例](开发日志模板.md)。
+- AI 从 [AGENTS.md](AGENTS.md) 进入。按任务查[设计基线](docs/baseline.md)、[模块 SPEC](docs/specs.md)和[现行接口](docs/openapi.json)中相关部分。
 
 安装后端依赖后，在仓库根目录执行以下检查，无需启动 MySQL。
 
