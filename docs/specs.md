@@ -1,0 +1,79 @@
+# 模块 SPEC 与验收追踪
+
+本页将第一小组 SRS 的 FR-01～36 和 FR-25a 对照运行代码，作为后续迭代起点。现行契约由 [OpenAPI](openapi.json) 定义。下文“规划”为待实现约定，只有合入快照后才供正式调用。开发者在改动前更新对应段落，保留评审记录。
+
+| 需求 | 主入口 | 已有验证 | 剩余工作 |
+|---|---|---|---|
+| FR-01～05 采集 | [cli.py](../backend/app/cli.py)、[collect.py](../backend/app/collect.py) | [公开链路](../backend/tests/test_public_chain.py)覆盖导入与重放 | 后台、任务恢复、增量调度 |
+| FR-06～15 清洗和消歧 | collect.import_record、save_authors | 公开链路覆盖变化、隔离、来源撤销 | 四类来源、候选匹配、复核合并 |
+| FR-16～18 领域 | collect.field_for_work、research_field | 公开链路含分类夹具 | 领域树维护、版本和防环 |
+| FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
+| FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
+| FR-27～30 检索 | [main.py](../backend/app/main.py)、[ResearchView](../frontend/src/views/ResearchView.vue) | [检索浏览器测试](../frontend/tests/public-chain.spec.ts) | 分面、相关性、独立学者检索 |
+| FR-31～33 统计与创新 | main.statistics、[api.ts](../frontend/src/api.ts) | 公开链路基础计数 | 机构排名、领域分布、合作、创新 |
+| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log | 认领回归覆盖审计失败回滚 | 查询、监控、日志保护验证 |
+
+## 采集、清洗和治理
+
+现行 CLI 对 OpenAlex、DBLP 小批论文采样。按来源和外部 ID 定位记录，同内容重放跳过，来源内容改变或新来源 DOI 命中已有成果时进入复核，保留已发布版本。不同来源的学者身份分开保存。原始记录、规则版本和问题码用于追溯。详见[数据源说明](data-sources.md)。
+
+规划中的管理员任务使用 [基线路由表](baseline.md) 的 collection-tasks。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。详情包含字符串 id、run_id、source_id、status、progress、version 和可空 error_code。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
+
+- 待执行 PENDING → RUNNING → SUCCEEDED 或 FAILED。RUNNING 可暂停为 PAUSED，恢复从已提交的检查点继续。可恢复错误通过 RETRYING 重试，间隔 1、2、4、8 分钟，耗尽后 FAILED。停止后为 STOPPED。相同 run_id 重放不得新增重复成果。
+- 统一成果类型 paper、patent、project、award。论文 DOI 去 URL 前缀并小写，专利号移除空格和分隔符，项目批准号生成标准键。获奖缺乏可靠编号时进入候选匹配。原值和清洗值分别保留。
+- 弱标识匹配按原 SPEC 分段。低于 0.75 保持独立，达到 0.75 且低于 0.90 人工复核，达到 0.90 才允许自动合并。高相似标题与超过 80% 的作者冲突强制复核。学者 ORCID 冲突或姓名与机构同时冲突时禁止自动关联。
+- 领域允许一个主领域、多个辅助领域。领域树变更需版本化，拒绝自环和祖先回挂。
+
+验收时重复导入同一批次，比较规范成果数与来源记录数。再修改一条标题、撤销一项来源许可、模拟中途暂停，分别检查旧版保留、仅剩无许可来源的成果从各公开入口消失、恢复后无重复。匹配边界取 0.749、0.75、0.899、0.90。
+
+## 身份、认领和门户
+
+账号角色为 USER、SCHOLAR、ADMIN。注册不能指定角色。账号停用立即撤销会话。学者编辑门户同时校验角色和 portal_authorization，管理员按显式管理权限访问。公开门户用 scholar_id，受控编辑用 portal_id，申请用 claim_id。
+
+现行示例假设公开学者 ID 为 42。登录后向 `POST /api/me/claims` 提交以下模拟材料，写请求头见[基线](baseline.md)。
+
+```json
+{
+  "scholar_id": "42",
+  "request_key": "example_request_001",
+  "claimed_name": "示例学者",
+  "claimed_institution": "示例大学",
+  "contact": "scholar@example.org",
+  "note": "示例材料用于核对机构与成果署名。",
+  "links": [{"label": "机构主页", "url": "https://example.org/profile/42"}]
+}
+```
+
+首次返回 201，例如 `{"id":"81","status":"PENDING_VERIFICATION","version":"1"}`。同申请人同键同内容重放返回 200 和当前申请摘要，同键改内容返回 409。证明链接 1～5 个，必须使用 HTTPS 且不含凭据。
+
+| 原状态 | 操作 | 结果 |
+|---|---|---|
+| PENDING_VERIFICATION | verify / reject_verification | PENDING_REVIEW / REJECTED |
+| PENDING_REVIEW | approve / reject | APPROVED / REJECTED |
+| 任一待处理状态 | request_materials / 申请人补件 | 状态保留，supplement_requested 依次为 true / false |
+| 任一待处理状态 | 申请人 withdraw | WITHDRAWN |
+
+审核示例为 `POST /api/admin/claims/81/actions`，请求体 `{"command_key":"example_verify_001","expected_version":"1","action":"verify","reason":"已核对机构署名"}`。成功后取返回的新版本作下一命令的 expected_version。补件未完成时禁止验证通过和审核通过。终态禁止新命令，同键同内容重放返回原命令回执。
+
+验收须覆盖同门户并发申请、审批与撤回竞争、停用申请人、管理员自审、审计失败回滚。审批通过时角色、授权、回执和审计同事务提交。申请人详情不能包含 review_history 和 applicant_login。门户编辑使用完整可编辑字段，未提供 homepage_url 会清空主页。
+
+规划中的遗漏成果和归属纠错先记录申请，禁止前端直接改写 achievement_scholar。公共元数据、归属变化或低可信匹配须复核。验收检查申请人、管理员、无关学者三种身份和修改前后值。
+
+## 检索、统计和公开口径
+
+现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、definition、generated_at，年份为空的成果只参与总数和类型计数。
+
+规划约定如下。
+
+- 保留原参数和默认顺序。新增 field_id、institution_id、source_id，重复参数表示同维并集，不同维度交集。领域和来源分面按主领域、主来源各计一次。已有多来源关联仍在详情展示。主来源选择及回填方案须先在迁移评审中确定。
+- 新增 sort=relevance 时沿用第一小组 SPEC 的文本、时效、质量、来源权重 0.60 / 0.20 / 0.15 / 0.05。按未舍入分数排序，最终用 ID 消除并列。切换排序不改变命中集合。
+- 检索返回新增 facets 和 snapshot_token。每个桶为 `{"key":"42","label":"示例领域","count":3}`。按规范成果 ID 去重后计算 total 与分面，再分页。统计接收相同筛选与快照，未传筛选保留全库概览。快照失效时返回 409，客户端重新查询，权限收紧立即生效。
+- 机构排名按机构内不同成果计数，同机构多作者只计一次。基础合作关系按无序学者对及不同共同成果计数，排除自环。样本不足需提示，统计展示范围、样本量、口径与更新时间。创新项待团队选定，候选为可交互合作网络。
+
+验收夹具使用两条公开成果、一条撤回成果。第一条有两个来源、两名同机构作者，第二条年份为空。预期 total 为 2，年度计数之和为 1，第一条对本机构和合作边各贡献 1。筛选到空集合时分面和结果同时归零。测试分页前后顺序、来源撤销和无授权数据泄漏。
+
+## 工程验收
+
+正式验收准备至少一万条学术成果，区分真实与模拟来源，演示采集、清洗、入库、检索、统计及至少一项创新。以常用检索 P95 ≤ 2 秒为架构目标，报告数据分布、并发和测试环境。管理员按时间、操作者、对象及结果查审计，普通用户无修改入口。监控任务失败率、索引延迟、审核积压及接口异常。
+
+每项开发保留 SPEC 评审、对应提交、测试和人工修正证据。课程要求至少三个核心模块行覆盖率达到 80%，至少三个 AI 生成后人工修正案例，答辩演示至少两项 Agentic Coding 实践。五类代码智能体任务、提示词版本与效果、人工和 AI 审查差异、CodeArts 构建测试部署记录按实际发生收集。超过一小时的 AI 任务预设人工检查点。

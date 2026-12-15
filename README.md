@@ -1,5 +1,17 @@
 # Academic Achievement Sharing Platform
 
+## 团队与 AI 开发入口
+
+开工先看[设计基线与第 5 次作业差异](docs/baseline.md)，按需求编号查看[模块 SPEC 和验收样例](docs/specs.md)。联调使用[当前 OpenAPI 契约](docs/openapi.json)或运行服务的 `/docs`。规划能力见 SPEC，接入前先确认对应操作已进入契约。
+
+安装后端依赖后，在仓库根目录执行以下检查，无需启动 MySQL。
+
+```powershell
+.venv/Scripts/python.exe backend/contract.py
+```
+
+契约变更需要同步请求、响应、权限、调用方和测试。评审后执行 `.venv/Scripts/python.exe backend/contract.py --write`，检查 `git diff -- docs/openapi.json` 并再次校验。请勿手工维护生成的 JSON。
+
 AASP 学术成果分享平台。当前工程版本0.1.0，采用Python FastAPI、Vue 3/TypeScript和MySQL 8，沿用第一小组需求及A-1.2数据设计。
 
 ## 当前可运行内容

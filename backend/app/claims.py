@@ -11,11 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from . import contracts as c
 from . import auth
 from .db import connection, engine, tables
 
 ACTIVE = ('PENDING_VERIFICATION', 'PENDING_REVIEW')
-Status = Literal['PENDING_VERIFICATION', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN']
+Status = c.ClaimStatus
 Identifier = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
 RequestKey = Annotated[str, Field(min_length=8, max_length=100, pattern=r'^[A-Za-z0-9_-]+$')]
 router = APIRouter(prefix='/api', dependencies=[Depends(auth.browser_write_protection)])
@@ -189,7 +190,8 @@ def save_command(db, claim, identity, payload, action, **changes):
     return acknowledgement(current)
 
 
-@router.post('/me/claims', status_code=201)
+@router.post('/me/claims', status_code=201, summary='提交认领并进入待验证',
+             **c.contract(c.ClaimReceipt, 404, 409, 422, created=True, replay=True, access='登录', write=True))
 def submit_claim(payload: Submission, response: Response, identity=Depends(auth.require_csrf)):
     t = tables()
     c, p, grant = (t[n] for n in ('claim_application', 'scholar_portal', 'portal_authorization'))
@@ -244,29 +246,34 @@ def list_claims(db, status, page, page_size, identity=None):
     return {'items': [summary(row, db) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 
-@router.get('/me/claims')
+@router.get('/me/claims', summary='本人申请列表',
+            **c.contract(c.Page[c.ClaimSummary], 422, access='申请人'))
 def my_claims(status: Status | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
               identity=Depends(auth.current_identity), db=Depends(connection)):
     return list_claims(db, status, page, page_size, identity)
 
 
-@router.get('/me/claims/{claim_id}')
+@router.get('/me/claims/{claim_id}', summary='本人申请详情',
+            **c.contract(c.ClaimDetail, 404, 422, access='申请人'))
 def my_claim(claim_id: int, identity=Depends(auth.current_identity), db=Depends(connection)):
     return detail(find_claim(db, claim_id, identity), db)
 
 
-@router.get('/admin/claims')
+@router.get('/admin/claims', summary='审核队列',
+            **c.contract(c.Page[c.ClaimSummary], 403, 422, access='管理员'))
 def admin_claims(status: Status | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                  identity=Depends(auth.require_admin), db=Depends(connection)):
     return list_claims(db, status, page, page_size)
 
 
-@router.get('/admin/claims/{claim_id}')
+@router.get('/admin/claims/{claim_id}', summary='管理员申请详情',
+            **c.contract(c.AdminClaimDetail, 403, 404, 422, access='管理员'))
 def admin_claim(claim_id: int, identity=Depends(auth.require_admin), db=Depends(connection)):
     return detail(find_claim(db, claim_id, identity, admin=True), db, admin=True)
 
 
-@router.post('/me/claims/{claim_id}/materials')
+@router.post('/me/claims/{claim_id}/materials', summary='追加材料',
+             **c.contract(c.ClaimReceipt, 404, 409, 422, access='申请人', write=True))
 def supplement(claim_id: int, payload: Supplement, identity=Depends(auth.require_csrf)):
     with mutation() as db:
         claim = find_claim(db, claim_id, identity, lock=True)
@@ -282,7 +289,8 @@ def supplement(claim_id: int, payload: Supplement, identity=Depends(auth.require
         return save_command(db, claim, identity, payload, 'supplement', supplement_requested=False)
 
 
-@router.post('/me/claims/{claim_id}/withdraw')
+@router.post('/me/claims/{claim_id}/withdraw', summary='撤回申请',
+             **c.contract(c.ClaimReceipt, 404, 409, 422, access='申请人', write=True))
 def withdraw(claim_id: int, payload: Command, identity=Depends(auth.require_csrf)):
     with mutation() as db:
         claim = find_claim(db, claim_id, identity, lock=True)
@@ -290,7 +298,8 @@ def withdraw(claim_id: int, payload: Command, identity=Depends(auth.require_csrf
         return previous or save_command(db, claim, identity, payload, 'withdraw', status='WITHDRAWN', supplement_requested=False)
 
 
-@router.post('/admin/claims/{claim_id}/actions')
+@router.post('/admin/claims/{claim_id}/actions', summary='验证、要求补件或审核',
+             **c.contract(c.ClaimReceipt, 404, 409, 422, access='管理员且非申请人', write=True))
 def decide(claim_id: int, payload: Decision, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
     t = tables()
     with mutation() as db:
@@ -332,7 +341,8 @@ def decide(claim_id: int, payload: Decision, identity=Depends(auth.require_csrf)
         return save_command(db, claim, identity, payload, payload.action, **changes)
 
 
-@router.patch('/me/portals/{portal_id}')
+@router.patch('/me/portals/{portal_id}', summary='更新授权门户',
+              **c.contract(c.EditablePortal, 404, 409, 422, access='门户授权或管理员', write=True))
 def edit_portal(portal_id: int, payload: PortalEdit, identity=Depends(auth.require_csrf)):
     t = tables()
     with mutation() as db:

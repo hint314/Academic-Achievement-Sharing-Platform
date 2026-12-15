@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import and_, exists, func, or_, select
 
+from . import contracts as c
 from .db import connection, tables
 from .auth import allowed_origins, router as auth_router
 from .claims import router as claims_router
@@ -61,18 +62,20 @@ def summary(row):
     }
 
 
-@app.get('/api/health')
+@app.get('/api/health', summary='健康检查',
+         **c.contract(c.Health))
 def health(db=Depends(connection)):
     db.execute(select(1))
     return {'status': 'ok', 'service': 'AASP', 'database': 'mysql', 'version': '0.1.0'}
 
 
-@app.get('/api/achievements')
+@app.get('/api/achievements', summary='检索公开成果',
+         **c.contract(c.Page[c.Achievement], 422))
 def achievements(
     q: str = Query('', max_length=200),
-    achievement_type: Literal['paper', 'patent', 'project', 'award'] | None = None,
+    achievement_type: c.AchievementType | None = None,
     year: int | None = Query(None, ge=1900, le=datetime.now().year + 1),
-    open_access: Literal['OPEN', 'CLOSED', 'UNKNOWN'] | None = None,
+    open_access: c.AccessStatus | None = None,
     sort: Literal['newest', 'oldest'] = 'newest',
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=100),
@@ -102,7 +105,8 @@ def achievements(
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 
-@app.get('/api/achievements/{achievement_id}')
+@app.get('/api/achievements/{achievement_id}', summary='查看成果与来源',
+         **c.contract(c.AchievementDetail, 404, 422))
 def achievement_detail(achievement_id: int, db=Depends(connection)):
     t = tables()
     a = t['achievement']
@@ -128,7 +132,8 @@ def achievement_detail(achievement_id: int, db=Depends(connection)):
     }
 
 
-@app.get('/api/scholars/{scholar_id}')
+@app.get('/api/scholars/{scholar_id}', summary='按学者 ID 查询公开门户',
+         **c.contract(c.PublicScholar, 404, 422))
 def scholar_detail(scholar_id: int, db=Depends(connection)):
     t = tables()
     scholar, portal, a, rel = (t[n] for n in ('scholar', 'scholar_portal', 'achievement', 'achievement_scholar'))
@@ -147,7 +152,8 @@ def scholar_detail(scholar_id: int, db=Depends(connection)):
             'items': [summary(row) for row in items]}
 
 
-@app.get('/api/statistics')
+@app.get('/api/statistics', summary='全库公开成果统计',
+         **c.contract(c.Statistics))
 def statistics(db=Depends(connection)):
     t = tables()
     a = t['achievement']
