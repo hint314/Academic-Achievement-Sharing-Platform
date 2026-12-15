@@ -1,11 +1,13 @@
 """Public read API and authenticated account/permission endpoints."""
+import re
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import iter_route_contexts
 from sqlalchemy import and_, exists, func, or_, select
 
 from . import contracts as c
@@ -14,19 +16,9 @@ from .statistics import overview
 from .auth import allowed_origins, router as auth_router
 from .claims import router as claims_router
 
-app = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins(),
-    allow_credentials=True,
-    allow_methods=['GET', 'POST', 'PATCH'],
-    allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
-)
-app.include_router(auth_router)
-app.include_router(claims_router)
+public_router = APIRouter()
 
 
-@app.exception_handler(RequestValidationError)
 async def validation_error(request, error):
     # Never echo rejected passwords, tokens or request bodies in 422 responses.
     return JSONResponse(status_code=422, content={'detail': '提交内容不符合要求，请检查字段格式和长度',
@@ -34,7 +26,6 @@ async def validation_error(request, error):
                    for item in error.errors()]})
 
 
-@app.middleware('http')
 async def private_response_headers(request, call_next):
     response = await call_next(request)
     if request.url.path.startswith(('/api/auth/', '/api/me/', '/api/admin/')):
@@ -63,14 +54,14 @@ def summary(row):
     }
 
 
-@app.get('/api/health', summary='健康检查',
+@public_router.get('/api/health', summary='健康检查',
          **c.contract(c.Health))
 def health(db=Depends(connection)):
     db.execute(select(1))
     return {'status': 'ok', 'service': 'AASP', 'database': 'mysql', 'version': '0.1.0'}
 
 
-@app.get('/api/achievements', summary='检索公开成果',
+@public_router.get('/api/achievements', summary='检索公开成果',
          **c.contract(c.Page[c.Achievement], 422))
 def achievements(
     q: str = Query('', max_length=200),
@@ -106,7 +97,7 @@ def achievements(
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 
-@app.get('/api/achievements/{achievement_id}', summary='查看成果与来源',
+@public_router.get('/api/achievements/{achievement_id}', summary='查看成果与来源',
          **c.contract(c.AchievementDetail, 404, 422))
 def achievement_detail(achievement_id: int, db=Depends(connection)):
     t = tables()
@@ -133,7 +124,7 @@ def achievement_detail(achievement_id: int, db=Depends(connection)):
     }
 
 
-@app.get('/api/scholars/{scholar_id}', summary='按学者 ID 查询公开门户',
+@public_router.get('/api/scholars/{scholar_id}', summary='按学者 ID 查询公开门户',
          **c.contract(c.PublicScholar, 404, 422))
 def scholar_detail(scholar_id: int, db=Depends(connection)):
     t = tables()
@@ -153,9 +144,40 @@ def scholar_detail(scholar_id: int, db=Depends(connection)):
             'items': [summary(row) for row in items]}
 
 
-@app.get('/api/statistics', summary='全库公开成果统计',
+@public_router.get('/api/statistics', summary='全库公开成果统计',
          **c.contract(c.Statistics))
 def statistics(db=Depends(connection)):
     t = tables()
     with db.begin():
         return overview(db, t, public_condition(t))
+
+
+def create_app(*extra_routers: APIRouter) -> FastAPI:
+    """每次创建独立应用，联调路由不会写入默认实例。"""
+    app = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins(),
+        allow_credentials=True,
+        allow_methods=['GET', 'POST', 'PATCH'],
+        allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
+    )
+    app.include_router(auth_router)
+    app.include_router(claims_router)
+    app.add_exception_handler(RequestValidationError, validation_error)
+    app.middleware('http')(private_response_headers)
+    app.include_router(public_router)
+    for router in extra_routers:
+        app.include_router(router)
+    # 逐层展开前缀，避免同一路径在请求分派与 OpenAPI 中指向不同处理器。
+    seen = set()
+    for route in iter_route_contexts(app.routes):
+        for method in route.methods or ():
+            key = (method, re.sub(r'\{[^}]+\}', '{}', route.path))
+            if key in seen:
+                raise ValueError(f'Duplicate route: {method} {route.path}')
+            seen.add(key)
+    return app
+
+
+app = create_app()
