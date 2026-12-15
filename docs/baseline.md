@@ -1,6 +1,6 @@
 # AASP 团队设计基线
 
-适用起点为 `0c76b8d`，API 版本 `0.1.0`。这份基线记录当前开发约定及与第 5 次合并稿的差异。后续以所在分支最近合入的决策为准。
+业务起点为 `0c76b8d`，协作基线已合入 `9986e57`，四天开发按[分工手册](parallel.md)锁定共同提交，API 版本 `0.1.0`。这份基线记录当前开发约定及与第 5 次合并稿的差异。后续以所在分支最近合入的决策为准。
 
 ## 从哪里开始
 
@@ -43,14 +43,14 @@
 | publication_release、publication_item、publication_pointer、publication_block | 当前由 main.public_condition 实时判断 | 当前无等价快照，禁止向前端承诺跨请求固定版本 |
 | work_item、api_idempotency | etl_record_result、claim_application、claim_command 等分担 | 待复核与认领命令分别处理，不能假设已有通用队列 |
 
-数据库沿用第一小组 A-1.2 和 002～004 增量迁移。合并稿 schema.sql 仅供设计对照，禁止与迁移链混用。多人并行先在任务中登记改表范围与迁移编号，合并前检查重号、旧数据兼容和迁移重放。已应用脚本有校验和。
+数据库沿用第一小组 A-1.2 和 002～004 增量迁移。合并稿 schema.sql 仅供设计对照，禁止与迁移链混用。四天期间使用 101～111 成员号段并附两位个人序号（如 104_01），在任务中登记改表范围与迁移编号，合并前检查重号、旧数据兼容和迁移重放。已应用脚本有校验和。
 
 公开成果须同时满足 PUBLISHED、merged_into_id 为空、至少一个关联来源的 license_status 为 APPROVED。列表、详情、门户成果、统计共用 `public_condition`。门户隐藏后公开门户返回 404，公开成果本身仍按成果规则判断。模拟记录保留 `synthetic` 标志。受控证据、联系方式和内部审核意见不能进入公开响应、测试截图样例或日志。
 
 ## 接口共同约定
 
 - 路径使用小写复数资源和短横线，JSON、查询参数使用 snake_case。前端请求函数已添加 /api。URL 中的数字 ID 按路径整数解析，JSON 中的实体 ID 和乐观锁版本使用十进制字符串，材料序号 `materials[].version` 是整数。前端不要转 Number。
-- 时间使用带时区的 ISO 8601，服务返回 UTC。空值与字段缺席分别按 OpenAPI 的 null 和 required 处理。分页从 1 起，默认 20，上限 100，列表返回 items、total、page、page_size。当前门户内嵌列表和授权列表不分页。
+- 时间使用带时区的 ISO 8601，服务返回 UTC。空值与字段缺席分别按 OpenAPI 的 null 和 required 处理。检索年份为 1900 年至服务端当前年份的下一年（含），请求时校验。分页从 1 起，默认 20，上限 100，列表返回 items、total、page、page_size。当前门户内嵌列表和授权列表不分页。
 - `x-access` 标明调用身份。登录会话由浏览器管理 HttpOnly Cookie `aasp_session`。写操作带 `X-AASP-Client: web`，登录后的写操作另带当前会话的 `X-CSRF-Token`。沿用同源请求和来源校验。受控响应禁止缓存。
 - 错误体使用 `{"detail":"说明"}`，字段校验可另含 `errors: [{field, message}]`。按状态处理，禁止依赖中文文案判断业务。401 重新登录，403 检查权限或请求来源，404 资源不可见，409 刷新对象并核对原操作，422 修正输入，429 遵循 Retry-After。
 - 同一意图因网络失败重试时复用原键与原内容。认领提交用 request_key，补件、撤回、审核用 command_key 和 expected_version。门户 PATCH 仅用 expected_version。版本冲突不得自动覆盖。具体例子见[模块 SPEC](specs.md)。
