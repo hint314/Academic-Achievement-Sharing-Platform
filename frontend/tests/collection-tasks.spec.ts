@@ -1,0 +1,191 @@
+import { expect, test, type Page } from '@playwright/test'
+import { join } from 'node:path'
+import type { CollectionTask, TaskAction, TaskStatus } from '../src/collectionTasks'
+
+const path = '/admin/collection-tasks'
+const output = process.env.AASP_QA_OUTPUT
+function task(id: string, status: TaskStatus, total: number | null = 10): CollectionTask {
+  return {
+    task_id: id, status, source_id: id === '42' ? '1' : '2', version: '2',
+    processed: total === 0 || status === 'PENDING' ? 0 : 3, total, error_code: status === 'FAILED' ? 'TIMEOUT' : null,
+    run_id: '69afdc80-79cd-42f7-bb63-e6c99b087211',
+    progress: total === 0 || status === 'PENDING' ? undefined : { published: 1, unchanged: 1, review_required: 1, failed: 0 },
+  }
+}
+
+// 只在当前测试页挂载路由。所有 API 请求在浏览器内拦截，不依赖开发库。
+async function openTasks(page: Page, rows: CollectionTask[], role = 'ADMIN') {
+  const calls = { reads: 0, commands: [] as string[], creates: [] as string[], conflict: false, reject: false, offline: false, failId: '' }
+  await page.route('**/src/main.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      import router from '/src/router/index.ts'
+      import { collectionTasksApi } from '/src/collectionTasks.ts'
+      router.addRoute({
+        path: '${path}', component: () => import('/src/views/CollectionTasksView.vue'),
+        meta: { requiresAuth: true, adminOnly: true }, props: { client: collectionTasksApi }
+      })
+      await import('/src/main.ts?collection-test')
+    `,
+  }))
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url()).pathname.slice(4)
+    if (url === '/auth/me') return route.fulfill({ json: {
+      account: { id: '1', login_name: '演示管理员', active: true, role }, csrf_token: 'test-only',
+    } })
+    calls.reads++
+    if (calls.reject) return route.fulfill({ status: 403 })
+    if (url === '/admin/collection-sources') return route.fulfill({ json: { items: [
+      { source_id: '1', name: 'OpenAlex' }, { source_id: '2', name: 'DBLP' },
+    ] } })
+    if (req.method() === 'POST') expect(req.headers()['x-csrf-token']).toBe('test-only')
+    if (url === path) {
+      if (req.method() === 'GET') return route.fulfill({ json: { items: rows } })
+      const input = req.postDataJSON()
+      calls.creates.push(input.request_key)
+      if (calls.offline) return route.abort()
+      const created = { ...task(String(100 + rows.length), 'PENDING', input.parameters.limit),
+        source_id: input.source_id, processed: 0, progress: undefined }
+      rows.unshift(created)
+      return route.fulfill({ status: 202, json: created })
+    }
+    const [, id, action] = url.slice(path.length).split('/')
+    const row = rows.find(t => t.task_id === id)
+    if (!row) return route.fulfill({ status: 404 })
+    if (id === calls.failId) return route.fulfill({ status: 503 })
+    if (action) {
+      const input = req.postDataJSON()
+      expect(input.expected_version).toBe(row.version)
+      expect(input.command_key).toBeTruthy()
+      calls.commands.push(action)
+      if (calls.conflict) {
+        row.status = 'SUCCEEDED'
+        return route.fulfill({ status: 409 })
+      }
+      const next: Record<TaskAction, TaskStatus> = {
+        pauses: 'PAUSED', resumptions: 'RUNNING', stops: 'STOPPED', retries: 'PENDING',
+      }
+      row.status = next[action as TaskAction]
+      row.version = String(Number(row.version) + 1)
+    }
+    return route.fulfill({ json: row })
+  })
+  await page.goto(path)
+  return calls
+}
+
+test('七种状态、未知总量、空批次、筛选和窄屏布局', async ({ page }) => {
+  await openTasks(page, [
+    task('41', 'RUNNING'), task('42', 'PAUSED', null), task('43', 'FAILED'), task('44', 'PENDING'),
+    task('45', 'RETRYING'), task('46', 'SUCCEEDED', 0), task('47', 'STOPPED'),
+  ])
+  await expect(page.getByRole('article')).toHaveCount(7)
+  const row = (id: string) => page.getByRole('article', { name: '任务 ' + id })
+  await expect(row('41')).toContainText('30%')
+  await expect(row('42')).toContainText('已处理 3 条')
+  await expect(row('42').getByRole('progressbar')).toHaveCount(0)
+  await expect(row('43')).toContainText('TIMEOUT')
+  await expect(row('46')).toContainText('空批次')
+  for (const id of ['43', '46', '47']) await expect(row(id).getByText('停止', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('暂停', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('恢复', { exact: true })).toHaveCount(1)
+  await row('42').getByText('详情').click()
+  await expect(row('42')).toContainText('待复核 1')
+  if (process.env.AASP_TASK_DEMO === '1') await page.pause()
+  if (output) await page.screenshot({ path: join(output, 'collection-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  if (output) await page.screenshot({ path: join(output, 'collection-mobile.png'), fullPage: true })
+  await page.getByLabel('筛选来源').selectOption('1')
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await page.getByLabel('筛选状态').selectOption('RUNNING')
+  await expect(page.getByText('没有符合筛选条件的任务。')).toBeVisible()
+  await page.getByText('重置').click()
+  await expect(page.getByRole('article')).toHaveCount(7)
+})
+
+test('空列表、表单、断网重放和进度轮询', async ({ page }) => {
+  const rows: CollectionTask[] = []
+  const calls = await openTasks(page, rows)
+  await expect(page.getByText('暂无采集任务。')).toBeVisible()
+  await page.getByText('＋ 新建采集任务').click()
+  await page.getByLabel('论文关键词').fill('   ')
+  const submit = page.getByText('创建任务', { exact: true })
+  await expect(submit).toBeDisabled()
+  await page.getByLabel('论文关键词').fill('software engineering')
+  calls.offline = true
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('请求失败')
+  calls.offline = false
+  await submit.click()
+  await expect(page.getByRole('article')).toContainText('待执行')
+  expect(calls.creates[0]).toBeTruthy()
+  expect(calls.creates[1]).toBe(calls.creates[0])
+  Object.assign(rows[0]!, { status: 'SUCCEEDED', processed: 10 })
+  await expect(page.getByRole('article')).toContainText('100%', { timeout: 6500 })
+})
+
+test('暂停、恢复、取消停止、确认停止与失败重试', async ({ page }) => {
+  const calls = await openTasks(page, [task('42', 'RUNNING'), task('44', 'FAILED')])
+  const row = page.getByRole('article', { name: '任务 42' })
+  for (const label of ['暂停', '恢复', '停止', '取消', '停止', '确认停止']) {
+    await row.getByText(label, { exact: true }).click()
+  }
+  await expect(row).toContainText('已停止')
+  await page.getByText('重试', { exact: true }).click()
+  await expect(page.getByRole('article', { name: '任务 44' })).toContainText('待执行')
+  expect(calls.commands).toEqual(['pauses', 'resumptions', 'stops', 'retries'])
+})
+
+test('提交前重查版本，409 后重新拉取详情', async ({ page }) => {
+  const row = task('42', 'RUNNING')
+  const calls = await openTasks(page, [row])
+  await expect(page.getByRole('article')).toContainText('运行中')
+  row.version = '7'
+  calls.conflict = true
+  await page.getByText('暂停', { exact: true }).click()
+  await expect(page.getByRole('article')).toContainText('已完成')
+  await expect(page.getByRole('status')).toContainText('已刷新')
+  expect(calls.commands).toEqual(['pauses'])
+})
+
+test('普通账号被路由拒绝且不请求任务数据', async ({ page }) => {
+  const calls = await openTasks(page, [], 'USER')
+  await expect(page).toHaveURL(/\/forbidden$/)
+  expect(calls.reads).toBe(0)
+})
+
+test('服务端返回 403 后隐藏数据和所有操作', async ({ page }) => {
+  const calls = await openTasks(page, [task('42', 'RUNNING')])
+  await expect(page.getByRole('article')).toBeVisible()
+  calls.reject = true
+  await page.getByText('暂停', { exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('仅管理员')
+  await expect(page.getByRole('article')).toHaveCount(0)
+  await expect(page.getByText('＋ 新建采集任务')).toHaveCount(0)
+  expect(calls.commands).toHaveLength(0)
+})
+
+test('状态已变更时不发送过期操作', async ({ page }) => {
+  const row = task('42', 'RUNNING')
+  const calls = await openTasks(page, [row])
+  await expect(page.getByRole('article')).toContainText('运行中')
+  row.status = 'STOPPED'
+  await page.getByText('暂停', { exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('状态已变更')
+  await expect(page.getByRole('article')).toContainText('已停止')
+  expect(calls.commands).toHaveLength(0)
+})
+
+test('单条刷新失败不阻塞其他任务，恢复后清除提示', async ({ page }) => {
+  const rows = [task('41', 'RUNNING'), task('42', 'RUNNING')]
+  const calls = await openTasks(page, rows)
+  await expect(page.getByRole('article')).toHaveCount(2)
+  calls.failId = '41'
+  rows[1]!.processed = 7
+  await expect(page.getByRole('alert')).toContainText('#41', { timeout: 6500 })
+  await expect(page.getByRole('article', { name: '任务 42' })).toContainText('70%')
+  calls.failId = ''
+  await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 6500 })
+})
