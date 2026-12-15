@@ -1,11 +1,12 @@
 """Public read API and authenticated account/permission endpoints."""
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import AfterValidator, Field
 from sqlalchemy import and_, exists, func, or_, select
 
 from . import contracts as c
@@ -69,12 +70,21 @@ def health(db=Depends(connection)):
     return {'status': 'ok', 'service': 'AASP', 'database': 'mysql', 'version': '0.1.0'}
 
 
+def check_year(year: int) -> int:
+    # 上限随请求年份变化，避免将启动年份固化到接口快照。
+    if year > datetime.now().year + 1:
+        raise ValueError('年份不能超过下一自然年')
+    return year
+
+
 @app.get('/api/achievements', summary='检索公开成果',
          **c.contract(c.Page[c.Achievement], 422))
 def achievements(
     q: str = Query('', max_length=200),
     achievement_type: c.AchievementType | None = None,
-    year: int | None = Query(None, ge=1900, le=datetime.now().year + 1),
+    year: Annotated[int, Field(ge=1900), AfterValidator(check_year)] | None = Query(
+        None, description='1900 年至服务端当前年份的下一年（含）',
+    ),
     open_access: c.AccessStatus | None = None,
     sort: Literal['newest', 'oldest'] = 'newest',
     page: int = Query(1, ge=1, le=10000),

@@ -811,9 +811,11 @@
             "type": "string"
           },
           "url": {
+            "description": "仅限 HTTPS，禁止在链接中包含用户名或密码",
             "format": "uri",
             "maxLength": 2083,
             "minLength": 1,
+            "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/@?#\\s]+(?:[/?#]|$)",
             "title": "Url",
             "type": "string"
           }
@@ -1037,9 +1039,11 @@
           "homepage_url": {
             "anyOf": [
               {
+                "description": "仅限 HTTPS，禁止在链接中包含用户名或密码",
                 "format": "uri",
                 "maxLength": 2083,
                 "minLength": 1,
+                "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/@?#\\s]+(?:[/?#]|$)",
                 "type": "string"
               },
               {
@@ -1511,13 +1515,13 @@
             }
           },
           {
+            "description": "1900 年至服务端当前年份的下一年（含）",
             "in": "query",
             "name": "year",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maximum": 2027,
                   "minimum": 1900,
                   "type": "integer"
                 },
@@ -1525,6 +1529,7 @@
                   "type": "null"
                 }
               ],
+              "description": "1900 年至服务端当前年份的下一年（含）",
               "title": "Year"
             }
           },

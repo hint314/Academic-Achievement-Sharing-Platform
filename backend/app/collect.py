@@ -209,7 +209,7 @@ def save_authors(db, t, achievement_id, source_id, authorships, source_key='open
             ))
 
 
-def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key='openalex'):
+def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key='openalex', *, synthetic=False):
     config = SOURCES[source_key]
     rule = config['rule']
     external_id = work.get('id')
@@ -279,7 +279,7 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
         title=title, achievement_type='paper', year=year, type_details=details, canonical_key=doi,
         primary_field_id=field_id, publication_status='PUBLISHED', published_at=now(),
         source_author_names=[(a.get('author') or {}).get('display_name') for a in authorships],
-        open_access_status={True: 'OPEN', False: 'CLOSED'}.get((work.get('open_access') or {}).get('is_oa'), 'UNKNOWN'), synthetic=False,
+        open_access_status={True: 'OPEN', False: 'CLOSED'}.get((work.get('open_access') or {}).get('is_oa'), 'UNKNOWN'), synthetic=synthetic,
     )).inserted_primary_key[0]
     save_authors(db, t, achievement_id, source_id, authorships, source_key)
     db.execute(insert(t['achievement_source']).values(
