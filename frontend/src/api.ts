@@ -31,6 +31,7 @@ export interface Statistics {
   total: number
   by_type: Record<string, number>
   by_year: { year: number; count: number }[]
+  by_field: { key: string; label: string; count: number }[]
   definition: string
   generated_at: string
 }

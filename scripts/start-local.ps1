@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $runtime = Join-Path $projectRoot 'runtime'
 $python = Join-Path $projectRoot '.venv/Scripts/python.exe'
-$mysqlBin = 'C:/Program Files/MySQL/MySQL Server 8.0/bin'
+$mysqlBin = if ($env:AASP_MYSQL_BIN) { $env:AASP_MYSQL_BIN } else { 'C:/Program Files/MySQL/MySQL Server 8.0/bin' }
 function Test-LocalMySql {
     # Windows PowerShell 5.1 turns redirected native stderr into error records.
     # A stopped database is an expected result during this readiness check.
@@ -15,7 +15,7 @@ if (-not (Test-Path $python)) { throw 'Create .venv and install backend/requirem
 if (-not (Test-Path "$mysqlBin/mysqld.exe")) { throw 'Install MySQL 8.0.16+ or configure DATABASE_URL for an existing instance.' }
 New-Item -ItemType Directory -Force $runtime | Out-Null
 $envPath = Join-Path $projectRoot '.env'
-$data = Join-Path $env:LOCALAPPDATA 'AASP/mysql'
+$data = if ($env:AASP_MYSQL_DATA) { [IO.Path]::GetFullPath($env:AASP_MYSQL_DATA) } else { Join-Path $env:LOCALAPPDATA 'AASP/mysql' }
 $newDatabase = -not (Test-Path -LiteralPath $data)
 if (-not (Test-Path $envPath)) {
     if (-not $newDatabase) { throw '.env is missing for an existing local database. Restore its credentials.' }

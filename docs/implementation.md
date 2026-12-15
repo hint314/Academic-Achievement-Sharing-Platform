@@ -75,3 +75,7 @@
 - 分支 `docs/design-baseline`，基线提交 `2ccb8e4`，基于 `0c76b8d`。已建立[设计基线](baseline.md)、[模块 SPEC](specs.md)和[接口契约](openapi.json)，接入团队规范与分人日志。
 - 基线验证记录为 20 条路径、22 个操作，后端 39 项通过，前端构建通过，浏览器测试调整缓存目录后 8 项通过。本次文档接入单独检查契约、链接及模板一致性。
 - [PR #1](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pull/1) 已合入 main，合并提交为 `9986e57`。任务分配以实际 Issue 为准，示例 #12 不计入进度。下一阶段按[四天并行开发手册](parallel.md)开工，姓名、启动日和各项完成状态以实际登记为准。
+
+## 2026-12-15 · 1 号本地集成验收
+
+[接入、回退与待交接清单](p01-integration.md) · 分支 `feat/p01-backend-integration`，基于主分支 `046dd1e`。原始基线 39 项、主分支 40 项、集成后 49 项后端测试通过。Edge 11 项通过，契约 20 条路径、22 个操作与快照一致。MySQL 9.6 本地隔离库验证，升级采用合成脚本。MySQL 8.0、其他岗位未交付功能和真实批次联调尚未验收。

@@ -63,6 +63,8 @@
 
 ## 检索、统计和公开口径
 
+当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次实时查询，UTC 当天首次查询或分布、分类版本变化时写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
+
 现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、definition、generated_at，年份为空的成果只参与总数和类型计数。
 
 规划约定如下。
