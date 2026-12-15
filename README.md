@@ -1,5 +1,18 @@
 # Academic Achievement Sharing Platform
 
+## 团队与 AI 开发入口
+
+- 组员从[团队协作规范](团队协作规范.md)进入，查看 [Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues)、[待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls)与[阶段进度](docs/implementation.md)。首次记录请复制[空白日志](开发日志/_模板.md)，参考[填写示例](开发日志模板.md)。
+- AI 从 [AGENTS.md](AGENTS.md) 进入。按任务查[设计基线](docs/baseline.md)、[模块 SPEC](docs/specs.md)和[现行接口](docs/openapi.json)中相关部分。
+
+安装后端依赖后，在仓库根目录执行以下检查，无需启动 MySQL。
+
+```powershell
+.venv/Scripts/python.exe backend/contract.py
+```
+
+契约变更需要同步请求、响应、权限、调用方和测试。评审后执行 `.venv/Scripts/python.exe backend/contract.py --write`，检查 `git diff -- docs/openapi.json` 并再次校验。请勿手工维护生成的 JSON。
+
 AASP 学术成果分享平台。当前工程版本0.1.0，采用Python FastAPI、Vue 3/TypeScript和MySQL 8，沿用第一小组需求及A-1.2数据设计。
 
 ## 当前可运行内容

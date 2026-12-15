@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.exc import IntegrityError
 
+from . import contracts as c
 from .db import connection, database_url, engine, load_environment, tables
 
 COOKIE = 'aasp_session'
@@ -216,7 +217,8 @@ def issue_session(db, request, response, account_id):
             'expires_at': expires.replace(tzinfo=timezone.utc).isoformat()}
 
 
-@router.post('/auth/register', status_code=201)
+@router.post('/auth/register', status_code=201, summary='注册并登录',
+             **c.contract(c.Session, 409, 422, 429, created=True, write=True))
 def register(payload: Registration, request: Request, response: Response):
     if payload.login_name in ('admin', 'administrator', 'root') or payload.login_name.startswith('system-'):
         raise HTTPException(422, '该用户名保留给系统使用，请选择其他用户名')
@@ -238,7 +240,8 @@ def register(payload: Registration, request: Request, response: Response):
     return result
 
 
-@router.post('/auth/login')
+@router.post('/auth/login', summary='登录',
+             **c.contract(c.Session, 401, 422, 429, write=True))
 def login(payload: Credentials, request: Request, response: Response):
     limit_requests(request, payload.login_name)
     t = tables()
@@ -258,13 +261,15 @@ def login(payload: Credentials, request: Request, response: Response):
     return result
 
 
-@router.get('/auth/me')
+@router.get('/auth/me', summary='读取当前会话',
+            **c.contract(c.Session, access='登录'))
 def me(identity=Depends(current_identity)):
     return {'account': account_view(identity), 'csrf_token': identity.csrf_token,
             'expires_at': identity.expires_at.replace(tzinfo=timezone.utc).isoformat()}
 
 
-@router.post('/auth/logout')
+@router.post('/auth/logout', summary='退出登录',
+             **c.contract(c.Message, access='登录', write=True))
 def logout(response: Response, identity=Depends(require_csrf)):
     with engine().begin() as db:
         s = tables()['auth_session']
@@ -274,7 +279,8 @@ def logout(response: Response, identity=Depends(require_csrf)):
     return {'message': '已退出登录'}
 
 
-@router.get('/me/portals')
+@router.get('/me/portals', summary='本人授权列表',
+            **c.contract(c.PortalList, access='登录'))
 def my_portals(identity=Depends(current_identity), db=Depends(connection)):
     t = tables()
     p, s, a = (t[name] for name in ('scholar_portal', 'scholar', 'portal_authorization'))
@@ -287,7 +293,8 @@ def my_portals(identity=Depends(current_identity), db=Depends(connection)):
                        'name': row.name, 'public': bool(row.public)} for row in rows]}
 
 
-@router.get('/me/portals/{portal_id}')
+@router.get('/me/portals/{portal_id}', summary='读取受控门户',
+            **c.contract(c.EditablePortal, 403, 404, 422, access='门户授权或管理员'))
 def private_portal(portal_id: int, identity=Depends(current_identity), db=Depends(connection)):
     return portal_view(portal_id, identity, db)
 
@@ -302,7 +309,8 @@ def portal_view(portal_id, identity, db):
             'homepage_url': person.homepage_url}
 
 
-@router.get('/admin/accounts')
+@router.get('/admin/accounts', summary='分页查询人工账号',
+            **c.contract(c.Page[c.Account], 403, 422, access='管理员'))
 def accounts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
              identity=Depends(require_admin), db=Depends(connection)):
     t = tables()
@@ -313,7 +321,8 @@ def accounts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100
     return {'items': [account_view(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 
-@router.patch('/admin/accounts/{account_id}/status')
+@router.patch('/admin/accounts/{account_id}/status', summary='更新账号启停状态',
+              **c.contract(c.Account, 404, 409, 422, access='管理员', write=True))
 def account_status(account_id: int, payload: AccountStatus, identity=Depends(require_csrf),
                    admin=Depends(require_admin)):
     t = tables()
