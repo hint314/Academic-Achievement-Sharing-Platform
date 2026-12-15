@@ -2,6 +2,8 @@
 
 ## 团队与 AI 开发入口
 
+**[四天并行开发手册](docs/parallel.md)** · 先按 1～11 号查交付范围和联调对象。3、4、5 号取[批次清单](docs/examples/manifest.json)和[模拟记录](docs/examples/records.jsonl)，2、10 号取[任务响应](docs/examples/task.json)。
+
 - 组员从[团队协作规范](团队协作规范.md)进入，查看 [Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues)、[待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls)与[阶段进度](docs/implementation.md)。首次记录请复制[空白日志](开发日志/_模板.md)，参考[填写示例](开发日志模板.md)。
 - AI 从 [AGENTS.md](AGENTS.md) 进入。按任务查[设计基线](docs/baseline.md)、[模块 SPEC](docs/specs.md)和[现行接口](docs/openapi.json)中相关部分。
 
@@ -73,6 +75,8 @@ npm.cmd --prefix frontend ci
 默认搜索采样命令为collect-openalex --query "software engineering" --limit 10，另一来源为collect-dblp。遇到限流或人机验证时明确报错，按来源要求处理。大量采集前需确认许可、配额并配置密钥。
 
 ## 验证
+
+[GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
 
 后端测试会新建随机命名的aasp_test_数据库，测试后删除该测试库，使用本地工程生成的管理凭据。
 

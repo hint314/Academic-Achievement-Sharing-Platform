@@ -1,0 +1,16 @@
+{
+  "task_id": "42",
+  "status": "PAUSED",
+  "processed": 3,
+  "total": null,
+  "error_code": null,
+  "run_id": "69afdc80-79cd-42f7-bb63-e6c99b087211",
+  "source_id": "1",
+  "version": "2",
+  "progress": {
+    "published": 1,
+    "unchanged": 1,
+    "review_required": 1,
+    "failed": 0
+  }
+}
