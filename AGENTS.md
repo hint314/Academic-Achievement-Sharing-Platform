@@ -1,5 +1,8 @@
 # AASP 协作约定
 
+- 先读[团队协作规范](团队协作规范.md)与[阶段进度](docs/implementation.md)。核对 Issue、已有 PR、分支和修改范围，重叠时先协调。一个任务一个分支，禁止直接推送 main。
+- 验证后按[日志模板](开发日志模板.md)在 `开发日志/本人GitHub用户名.md` 末尾追加，保留旧条目。用户名或任务号未知时先列出待补信息，禁止冒用他人身份或虚构记录。提审时关联需求、Issue 和验证结果，至少一位其他成员审阅通过后合并。阶段汇总由协调人维护。
+
 - 使用中文。开工先读 README.md、docs/baseline.md 和本模块 SPEC，核对 Git 状态与近期提交。遇到契约冲突先记录差异并确认，禁止各端自行改名。
 - Vue 3 + TypeScript 经 frontend/src/api.ts 访问 /api，FastAPI 入口为 backend/app/main.py，采集由 collect.py 写入 MySQL 8。公开查询共用 public_condition，受控操作复用 auth.py 和 claims.py。
 - 现行契约见 docs/openapi.json。先约定字段、权限、异常与验收，再改代码。新增接口同步前后端、契约、测试和需求追踪。规划接口不得当作已上线能力。
