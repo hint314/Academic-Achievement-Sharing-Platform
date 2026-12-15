@@ -70,7 +70,14 @@ class YearCount(BaseModel):
     count: int
 
 
+class FieldCount(BaseModel):
+    key: str
+    label: str
+    count: int
+
+
 class Statistics(BaseModel):
+    by_field: list[FieldCount]
     total: int
     by_type: dict[str, int]
     by_year: list[YearCount]

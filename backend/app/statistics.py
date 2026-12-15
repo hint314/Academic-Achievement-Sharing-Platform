@@ -36,13 +36,15 @@ def overview(db, tables, condition):
     }
     snapshots = tables['statistics_snapshot']
     # 每次都重新核算权限。同一天相同分布只保存一次，避免页面刷新不断写入。
+    basis = {'taxonomy_versions': sorted(versions)}
     previous = db.execute(
-        select(snapshots.c.result_payload, snapshots.c.created_at)
+        select(snapshots.c.result_payload, snapshots.c.created_at, snapshots.c.basis_revisions)
         .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == VERSION)
         .order_by(snapshots.c.created_at.desc(), snapshots.c.id.desc()).limit(1)
     ).first()
-    if previous and previous.created_at.date() == now.date():
-        if previous.result_payload == {**result, 'generated_at': previous.result_payload.get('generated_at')}:
+    if previous and previous.created_at.date() == now.date() and previous.basis_revisions == basis:
+        comparable = dict(previous.result_payload, generated_at=result['generated_at'])
+        if comparable == result:
             return result
 
     timestamp = now.replace(tzinfo=None)
@@ -51,6 +53,6 @@ def overview(db, tables, condition):
         taxonomy_version=next(iter(versions)) if len(versions) == 1 else ('mixed' if versions else 'none'),
         filters={}, period_start=now.date(), period_end=now.date(),
         sample_size=result['total'], data_cutoff_at=timestamp, created_at=timestamp,
-        result_payload=result, basis_revisions={'taxonomy_versions': sorted(versions)},
+        result_payload=result, basis_revisions=basis,
     ))
     return result

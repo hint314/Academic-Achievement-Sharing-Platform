@@ -10,6 +10,7 @@ from sqlalchemy import and_, exists, func, or_, select
 
 from . import contracts as c
 from .db import connection, tables
+from .statistics import overview
 from .auth import allowed_origins, router as auth_router
 from .claims import router as claims_router
 
@@ -156,12 +157,5 @@ def scholar_detail(scholar_id: int, db=Depends(connection)):
          **c.contract(c.Statistics))
 def statistics(db=Depends(connection)):
     t = tables()
-    a = t['achievement']
-    rows = db.execute(select(a.c.achievement_type, func.count().label('count'))
-                      .where(public_condition(t)).group_by(a.c.achievement_type)).all()
-    years = db.execute(select(a.c.year, func.count().label('count')).where(public_condition(t), a.c.year.is_not(None))
-                       .group_by(a.c.year).order_by(a.c.year)).all()
-    return {'total': sum(r.count for r in rows), 'by_type': {r.achievement_type: r.count for r in rows},
-            'by_year': [{'year': r.year, 'count': r.count} for r in years],
-            'definition': '已发布且具有许可明确来源的规范成果，每个成果ID计一次',
-            'generated_at': datetime.now(timezone.utc).isoformat()}
+    with db.begin():
+        return overview(db, t, public_condition(t))
