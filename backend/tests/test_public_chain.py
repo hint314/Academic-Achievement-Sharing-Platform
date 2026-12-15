@@ -80,7 +80,10 @@ def test_source_license_revocation_hides_list_detail_and_stats(work):
         try:
             assert client.get('/api/achievements', params={'q': work['title']}).json()['total'] == 0
             assert client.get('/api/achievements/' + item['id']).status_code == 404
-            assert client.get('/api/statistics').json()['total'] == 0
+            empty = client.get('/api/statistics').json()
+            assert empty['total'] == 0
+            assert empty['by_type'] == {}
+            assert empty['by_year'] == empty['by_field'] == []
         finally:
             with db.engine().begin() as connection:
                 connection.execute(update(t['data_source']).where(t['data_source'].c.name == 'OpenAlex').values(license_status='APPROVED'))
@@ -133,3 +136,33 @@ def test_dblp_verification_html_is_not_imported(monkeypatch):
     monkeypatch.setattr(collector.httpx, 'Client', lambda **kwargs: original_client(transport=transport))
     with pytest.raises(RuntimeError, match='interactive verification'):
         collector.fetch_dblp('fixture', 1)
+
+
+def test_statistics_distribution_and_snapshot(client, work):
+    before = client.get('/api/statistics').json()
+    topic_ids = {year: uuid.uuid4().int % 10**15 for year in (2023, 2024)}
+    for year in (2023, 2024, 2024):
+        identity = uuid.uuid4().int % 10**15
+        record = dict(work, id=f'https://openalex.org/W{identity}', title=f'统计样本 {identity}',
+                      publication_year=year, publication_date=f'{year}-01-01',
+                      primary_topic={'id': f'https://openalex.org/T{topic_ids[year]}',
+                                     'display_name': f'领域 {year}'})
+        assert ingest(record) == 'published'
+
+    data = client.get('/api/statistics').json()
+    assert data['total'] == before['total'] + 3
+    assert data['by_type']['paper'] == before['by_type'].get('paper', 0) + 3
+    old = {row['year']: row['count'] for row in before['by_year']}
+    old[2023] = old.get(2023, 0) + 1
+    old[2024] = old.get(2024, 0) + 2
+    assert data['by_year'] == [{'year': y, 'count': old[y]} for y in sorted(old)]
+    assert sum(row['count'] for row in data['by_field']) == data['total']
+    fields = {row['label']: row['count'] for row in data['by_field']}
+    assert (fields['领域 2023'], fields['领域 2024']) == (1, 2)
+    client.get('/api/statistics')
+    snapshots = db.tables()['statistics_snapshot']
+    with db.engine().connect() as conn:
+        latest = conn.execute(select(snapshots).order_by(snapshots.c.id.desc())).first()
+        assert latest.result_payload == data
+        assert latest.sample_size == data['total']
+        assert latest.data_cutoff_at == datetime.fromisoformat(data['generated_at']).replace(tzinfo=None)

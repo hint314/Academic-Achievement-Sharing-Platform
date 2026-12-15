@@ -825,6 +825,29 @@
         "title": "EvidenceLink",
         "type": "object"
       },
+      "FieldCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "count"
+        ],
+        "title": "FieldCount",
+        "type": "object"
+      },
       "FieldError": {
         "properties": {
           "field": {
@@ -1307,6 +1330,13 @@
       },
       "Statistics": {
         "properties": {
+          "by_field": {
+            "items": {
+              "$ref": "#/components/schemas/FieldCount"
+            },
+            "title": "By Field",
+            "type": "array"
+          },
           "by_type": {
             "additionalProperties": {
               "type": "integer"
@@ -1335,6 +1365,7 @@
           }
         },
         "required": [
+          "by_field",
           "total",
           "by_type",
           "by_year",
