@@ -64,16 +64,10 @@ def migrate():
             '(name VARCHAR(100) PRIMARY KEY, checksum CHAR(64) NOT NULL, '
             'applied_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)) ENGINE=InnoDB'
         )
-        for path in sorted((ROOT / 'migrations').glob('*.sql')):
-            contents = path.read_text(encoding='utf-8-sig')
-            checksum = hashlib.sha256(contents.encode()).hexdigest()
-            previous = connection.execute(
-                text('SELECT checksum FROM schema_migration WHERE name=:name'), {'name': path.name}
-            ).scalar()
-            if previous:
-                if previous != checksum:
-                    raise RuntimeError(f'Applied migration was modified: {path.name}')
-                continue
+        applied = dict(connection.exec_driver_sql(
+            'SELECT name, checksum FROM schema_migration'
+        ).all())
+        for path, contents, checksum in pending_migrations(ROOT / 'migrations', applied):
             # These repository-controlled DDL files contain no routines or semicolons in literals.
             statements = re.sub(r'^\s*--.*$', '', contents, flags=re.MULTILINE).split(';')
             for statement in statements:
@@ -84,3 +78,28 @@ def migrate():
                 {'name': path.name, 'checksum': checksum},
             )
     tables.cache_clear()
+
+
+def pending_migrations(directory, applied):
+    """执行首条 DDL 前检查完整历史，避免发现冲突时已部分改表。"""
+    pending = []
+    seen = set()
+    missing = set(applied)
+    for path in sorted(directory.glob('*.sql')):
+        match = re.fullmatch(r'(00[1-4]|1(?:0[1-9]|1[01])_[0-9]{2})_.+\.sql', path.name)
+        if not match or match[1].endswith('_00'):
+            raise ValueError(f'Invalid migration name: {path.name}')
+        if match[1] in seen:
+            raise ValueError(f'Duplicate migration number: {match[1]}')
+        seen.add(match[1])
+        contents = path.read_text(encoding='utf-8-sig')
+        checksum = hashlib.sha256(contents.encode()).hexdigest()
+        if path.name in applied:
+            missing.remove(path.name)
+            if applied[path.name] != checksum:
+                raise RuntimeError(f'Applied migration was modified: {path.name}')
+        else:
+            pending.append((path, contents, checksum))
+    if missing:
+        raise RuntimeError(f'Applied migration files missing: {sorted(missing)}')
+    return pending
