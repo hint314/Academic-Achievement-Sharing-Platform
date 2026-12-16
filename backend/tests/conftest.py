@@ -1,6 +1,7 @@
 """Every API test shares a disposable MySQL schema, never the development schema."""
 import os
 import uuid
+from contextlib import contextmanager
 
 import pytest
 from sqlalchemy import create_engine
@@ -13,14 +14,16 @@ from fastapi.testclient import TestClient
 from factories import PASSWORD, WEB, csrf, login, name
 
 
-@pytest.fixture(scope='session', autouse=True)
-def isolated_mysql():
+@contextmanager
+def temporary_mysql_database():
     original_url = db.database_url()
     password = os.getenv('AASP_LOCAL_ROOT_PASSWORD')
     if not password:
         pytest.fail('Tests require the isolated local MySQL from scripts/start-local.cmd')
     name = 'aasp_test_' + uuid.uuid4().hex
     test_url = original_url.set(username='root', password=password, database=name)
+    if db.engine.cache_info().currsize:
+        db.engine().dispose()
     db.engine.cache_clear()
     db.tables.cache_clear()
     os.environ['DATABASE_URL'] = test_url.render_as_string(hide_password=False)
@@ -37,6 +40,19 @@ def isolated_mysql():
             connection.exec_driver_sql(f'DROP DATABASE IF EXISTS `{name}`')
         admin.dispose()
         os.environ['DATABASE_URL'] = original_url.render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope='session', autouse=True)
+def isolated_mysql():
+    with temporary_mysql_database():
+        yield
+
+
+@pytest.fixture(scope='module')
+def isolated_mysql_module(isolated_mysql):
+    # 会写入额外公开来源的模块需独立统计口径，结束后恢复会话测试库。
+    with temporary_mysql_database():
+        yield
 
 
 @pytest.fixture

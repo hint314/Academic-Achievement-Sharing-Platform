@@ -74,6 +74,8 @@ npm.cmd --prefix frontend ci
 
 默认搜索采样命令为collect-openalex --query "software engineering" --limit 10，另一来源为collect-dblp。遇到限流或人机验证时明确报错，按来源要求处理。大量采集前需确认许可、配额并配置密钥。
 
+已有批次文件时，使用独立的 `app.batch_import` 命令离线导入并输出逐行对账。清单、样例和操作步骤见[批量导入与对账](docs/p04-batch-import.md)。
+
 ## 验证
 
 [GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
