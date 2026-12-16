@@ -5,6 +5,7 @@ import { auth, signOut } from './auth'
 import './style.css'
 
 const router = useRouter()
+const collectionEnabled = router.hasRoute('admin-collection-tasks')
 const leaving = ref(false), logoutError = ref('')
 async function logout() {
   leaving.value = true
@@ -17,8 +18,18 @@ async function logout() {
 
 <template>
   <header class="site-header">
-    <RouterLink to="/" class="brand"><span class="brand-mark">A</span><span>AASP<small>学术成果分享平台</small></span></RouterLink>
-    <nav aria-label="主导航"><RouterLink to="/">成果发现</RouterLink><RouterLink to="/overview">数据概览</RouterLink><template v-if="auth.session?.account.role === 'ADMIN'"><RouterLink to="/admin/accounts">账号管理</RouterLink><RouterLink to="/admin/claims">认领审核</RouterLink></template></nav>
+    <RouterLink to="/" class="brand" aria-label="AASP 学术成果分享平台">
+      <span>知源<small>AASP · ACADEMIC INDEX</small></span>
+    </RouterLink>
+    <nav aria-label="主导航">
+      <RouterLink to="/" :class="{ current: ['detail', 'scholar'].includes(String($route.name)) }">成果发现</RouterLink>
+      <RouterLink to="/overview">数据概览</RouterLink>
+      <template v-if="auth.session?.account.role === 'ADMIN'">
+        <RouterLink v-if="collectionEnabled" to="/admin/collection-tasks">采集任务</RouterLink>
+        <RouterLink to="/admin/accounts">账号管理</RouterLink>
+        <RouterLink to="/admin/claims">认领审核</RouterLink>
+      </template>
+    </nav>
     <div v-if="auth.ready" class="account-nav">
       <template v-if="auth.session">
         <RouterLink to="/account" class="account-link">{{ auth.session.account.login_name }}</RouterLink>
