@@ -1,11 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import DiscoveryView from '../views/DiscoveryView.vue'
+import { collectionTasksApi } from '../collectionTasks'
 import ResearchView from '../views/ResearchView.vue'
 import { auth, refreshIdentity } from '../auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior(_to, _from, saved) { return saved ?? { top: 0 } },
   routes: [
-    { path: '/', name: 'search', component: ResearchView },
+    { path: '/', name: 'search', component: DiscoveryView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
     { path: '/scholars/:id', name: 'scholar', component: ResearchView },
     { path: '/scholars/:id/claim', name: 'claim-create', component: () => import('../views/ClaimCreateView.vue'), meta: { requiresAuth: true } },
@@ -22,6 +25,16 @@ const router = createRouter({
     { path: '/forbidden', name: 'forbidden', component: () => import('../views/ForbiddenView.vue') },
   ],
 })
+
+// 仅在后端已挂载采集模块的联调环境启用，默认构建保留现有入口。
+if (import.meta.env.VITE_COLLECTION_TASKS === 'true') {
+  router.addRoute({
+    path: '/admin/collection-tasks', name: 'admin-collection-tasks',
+    component: () => import('../views/CollectionTasksView.vue'),
+    meta: { requiresAuth: true, adminOnly: true },
+    props: { client: collectionTasksApi },
+  })
+}
 
 router.beforeEach(async to => {
   if (!auth.ready || to.meta.requiresAuth) {

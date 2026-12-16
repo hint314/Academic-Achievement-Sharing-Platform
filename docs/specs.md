@@ -13,13 +13,15 @@
 | FR-31～33 统计与创新 | main.statistics、[api.ts](../frontend/src/api.ts) | 公开链路基础计数 | 机构排名、领域分布、合作、创新 |
 | FR-34～36 审计监控 | auth.audit、claims.audit、audit_log | 认领回归覆盖审计失败回滚 | 查询、监控、日志保护验证 |
 
+本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
+
 ## 采集、清洗和治理
 
 现行 CLI 对 OpenAlex、DBLP 小批论文采样。按来源和外部 ID 定位记录，同内容重放跳过，来源内容改变或新来源 DOI 命中已有成果时进入复核，保留已发布版本。不同来源的学者身份分开保存。原始记录、规则版本和问题码用于追溯。详见[数据源说明](data-sources.md)。
 
 离线论文批次使用[清单与 JSONL](p04-batch-import.md)导入，四类计数为 `published`、`unchanged`、`review_required`、`failed`。对账按批次和原始行号定位，待复核行提供来源修订与 ETL 结果编号。模拟批次进入隔离测试库。
 
-规划中的管理员任务使用 [基线路由表](baseline.md) 的 collection-tasks。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。详情包含字符串 id、run_id、source_id、status、progress、version 和可空 error_code。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
+规划中的管理员任务使用 [基线路由表](baseline.md) 的 collection-tasks。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。按[任务样例](examples/task.json)返回 task_id、status、processed、total、error_code 五个展示字段，并保留 run_id、source_id、version 和 progress。标识与版本为字符串，processed 为四类计数之和，未知总量返回 null，正常时 error_code 为 null。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
 
 - 待执行 PENDING → RUNNING → SUCCEEDED 或 FAILED。RUNNING 可暂停为 PAUSED，恢复从已提交的检查点继续。可恢复错误通过 RETRYING 重试，间隔 1、2、4、8 分钟，耗尽后 FAILED。停止后为 STOPPED。相同 run_id 重放不得新增重复成果。
 - 统一成果类型 paper、patent、project、award。论文 DOI 去 URL 前缀并小写，专利号移除空格和分隔符，项目批准号生成标准键。获奖缺乏可靠编号时进入候选匹配。原值和清洗值分别保留。

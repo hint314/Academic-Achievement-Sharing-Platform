@@ -7,7 +7,7 @@ from datetime import timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
@@ -43,10 +43,17 @@ def https_url(value):
     return value
 
 
+HttpsUrl = Annotated[
+    HttpUrl,
+    AfterValidator(https_url),
+    Field(description='仅限 HTTPS，禁止在链接中包含用户名或密码',
+          json_schema_extra={'pattern': r'^[Hh][Tt][Tt][Pp][Ss]://[^/@?#\s]+(?:[/?#]|$)'}),
+]
+
+
 class EvidenceLink(Input):
     label: str = Field(min_length=2, max_length=100)
-    url: HttpUrl
-    _https = field_validator('url')(https_url)
+    url: HttpsUrl
 
 
 class Material(Input):
@@ -82,8 +89,7 @@ class PortalEdit(Input):
     public: bool = Field(strict=True)
     public_bio: str = Field(max_length=5000)
     research_interests: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(max_length=20)
-    homepage_url: HttpUrl | None = None
-    _https = field_validator('homepage_url')(https_url)
+    homepage_url: HttpsUrl | None = None
 
 
 def fingerprint(payload, action=''):

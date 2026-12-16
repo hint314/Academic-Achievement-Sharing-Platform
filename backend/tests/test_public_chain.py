@@ -1,5 +1,7 @@
 """Tests use a disposable MySQL database, never the development collection."""
+import json
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
 import pytest
@@ -32,8 +34,23 @@ def ingest(work):
         task = connection.execute(insert(t['ingestion_task']).values(
             source_id=source, requested_by=actor, run_id=run, parameters={},
         )).inserted_primary_key[0]
-        result = import_record(connection, t, work, task, run, source, actor)
+        result = import_record(connection, t, work, task, run, source, actor, synthetic=True)
     return result
+
+
+def test_parallel_batch_example():
+    examples = Path(__file__).resolve().parents[2] / 'docs' / 'examples'
+    manifest = json.loads((examples / 'manifest.json').read_text(encoding='utf-8'))
+    records = (examples / manifest['file']).read_text(encoding='utf-8').splitlines()
+    assert manifest['synthetic'] is True and len(records) == manifest['count']
+    works = [json.loads(line) for line in records]
+    assert all(work['synthetic'] is True for work in works)
+    assert [ingest(work) for work in works] == ['published', 'unchanged', 'review_required']
+    assert [ingest(work) for work in works] == ['unchanged'] * 3
+    with TestClient(app) as client:
+        result = client.get('/api/achievements', params={'q': '模拟论文：'}).json()
+        assert result['total'] == 1
+        assert result['items'][0]['synthetic'] is True
 
 
 def test_import_search_detail_portal(work):
@@ -44,6 +61,7 @@ def test_import_search_detail_portal(work):
         data = response.json()
         assert data['total'] == 1
         assert isinstance(data['items'][0]['id'], str)
+        assert data['items'][0]['synthetic'] is True
         detail = client.get('/api/achievements/' + data['items'][0]['id']).json()
         assert detail['type_details']['source_identifiers'] == [work['id']]
         assert detail['sources'][0]['url'] == work['id']
@@ -105,6 +123,24 @@ def test_pagination_and_filters_are_validated():
         assert client.get('/api/achievements?achievement_type=unknown').status_code == 422
         assert client.get('/api/achievements?year=100').status_code == 422
         assert client.get('/api/achievements', params={'q': "%' OR 1=1 --"}).json()['total'] == 0
+
+
+def test_year_limit_changes_without_restarting(monkeypatch):
+    from app import main
+
+    class NewYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(main, 'datetime', NewYear)
+    with TestClient(app) as client:
+        assert client.get('/api/achievements?year=2032').status_code == 200
+        assert client.get('/api/achievements?year=2033').status_code == 422
+        assert client.get('/api/achievements?year=1899').status_code == 422
+    parameters = app.openapi()['paths']['/api/achievements']['get']['parameters']
+    year = next(p for p in parameters if p['name'] == 'year')
+    assert year['schema']['anyOf'][0] == {'type': 'integer', 'minimum': 1900}
 
 
 def test_reapplying_migrations_is_safe():

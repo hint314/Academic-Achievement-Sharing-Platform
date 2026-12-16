@@ -2,7 +2,7 @@
 import secrets
 import uuid
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select
 
 from app import auth, db
 from app.collect import ensure_context, import_record
@@ -32,8 +32,7 @@ def seed_browser_data():
             'authorships': [{'author': {'id': 'https://openalex.org/A999999991234560',
                                       'display_name': 'Fixture Researcher'}, 'institutions': []}],
         }
-        assert import_record(connection, t, work, task, run, source, actor) == 'published'
-        connection.execute(update(t['achievement']).values(synthetic=True))
+        assert import_record(connection, t, work, task, run, source, actor, synthetic=True) == 'published'
         portal = connection.execute(select(t['scholar_portal'].c.id)).scalar_one()
         claim = connection.execute(insert(t['claim_application']).values(
             portal_id=portal, applicant_id=ids['browser_scholar'], request_key=uuid.uuid4().hex, status='APPROVED',
