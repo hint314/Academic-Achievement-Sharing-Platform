@@ -1,0 +1,10 @@
+{
+  "batch_id": "sample-openalex-001",
+  "source": "openalex",
+  "achievement_type": "paper",
+  "acquired_at": "2026-12-15T08:00:00+08:00",
+  "count": 3,
+  "license_basis": "团队自制模拟样本，仅用于隔离测试",
+  "synthetic": true,
+  "file": "records.jsonl"
+}
