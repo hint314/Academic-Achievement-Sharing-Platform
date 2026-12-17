@@ -12,7 +12,7 @@
 | 接下来做什么 | [模块 SPEC](specs.md)的规划段和下表 | 先确定输入、权限、状态、异常与验收，再并行写前后端 |
 | 为什么与旧稿不同 | 本页决策表、第 5 次合并稿、[历史实现记录](implementation.md) | 新决策在同一变更中写清原因、影响、兼容办法和验证结果 |
 
-技术边界为 Vue 3 + TypeScript → FastAPI → MySQL 8。浏览器复用 `frontend/src/api.ts`，业务授权由后端判断。CLI 和未来后台采集任务共用导入逻辑。CSS、缓存、异步执行器和华为云流水线均属规划能力。
+技术边界为 Vue 3 + TypeScript → FastAPI → MySQL 8。浏览器复用 `frontend/src/api.ts`，业务授权由后端判断。CLI 和后台采集任务共用导入逻辑。执行器由独立进程手动启动。CSS、缓存和华为云流水线均属规划能力。
 
 ## 第 5 次合并稿与当前实现的对应关系
 
@@ -27,8 +27,8 @@
 | POST /claim-applications/{applicationId}/supplements、/withdrawals | POST /me/claims/{claim_id}/materials、/withdraw | 追加版本或撤回，共用版本与重放规则 |
 | GET /admin/claim-applications、POST /admin/claim-applications/{applicationId}/decisions | GET /admin/claims、POST /admin/claims/{claim_id}/actions | 管理员详情另用 GET /admin/claims/{claim_id} |
 | GET /statistics/achievements | GET /statistics | 现行仅全库概览，筛选统计见 SPEC |
-| GET /admin/collection-sources、GET/POST /admin/collection-tasks、GET /admin/collection-tasks/{taskId} | 规划沿用资源名，参数为 {task_id} | 目前只有 CLI，创建、列表和进度查询待实现 |
-| POST /admin/collection-tasks/{taskId}/stops、/retries、/resumptions | 规划沿用动作名，参数为 {task_id} | 补充 /pauses 对应第 3 次作业暂停要求 |
+| GET /admin/collection-sources、GET/POST /admin/collection-tasks、GET /admin/collection-tasks/{taskId} | 已接入，参数为 {task_id} | 管理员读来源、列表和进度，创建返回 202 |
+| POST /admin/collection-tasks/{taskId}/stops、/retries、/resumptions | 已接入，参数为 {task_id} | 另支持 /pauses，四个动作均校验版本与命令键 |
 | GET /admin/statistics/portal-claims、/claim-reviews、/data-quality | 规划沿用三条管理员统计路径 | 受控数据仅输出聚合，暂未开放 |
 
 现行补充接口包括健康检查、注册登录、会话、本人门户列表、受控预览与编辑、管理员账号。详见[账号](authentication.md)和[认领](claims.md)。页面路由与 API 路由分开维护。
@@ -38,7 +38,7 @@
 | 合并稿概念 | 当前物理对象 | 使用约定 |
 |---|---|---|
 | academic_domain、achievement_domain | research_field、achievement_field | 主领域取 achievement.primary_field_id，多领域关系供扩展 |
-| source_registry、collection_task | data_source、ingestion_task | 数据源、任务、原始记录、修订分开，批次恢复尚待实现 |
+| source_registry、collection_task | data_source、ingestion_task | 数据源、任务、原始记录、修订分开，迁移 102_01 增加 collection_job 和 collection_command，支持检查点恢复 |
 | portal、portal_grant | scholar_portal、portal_authorization | 角色与具体资源授权分别检查 |
 | publication_release、publication_item、publication_pointer、publication_block | 当前由 main.public_condition 实时判断 | 当前无等价快照，禁止向前端承诺跨请求固定版本 |
 | work_item、api_idempotency | etl_record_result、claim_application、claim_command 等分担 | 待复核与认领命令分别处理，不能假设已有通用队列 |

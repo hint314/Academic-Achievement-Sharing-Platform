@@ -16,6 +16,7 @@ from .db import connection, tables
 from .statistics import overview
 from .auth import allowed_origins, router as auth_router
 from .claims import router as claims_router
+from .collection_tasks import router as collection_router
 
 public_router = APIRouter()
 
@@ -174,6 +175,7 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
     )
     app.include_router(auth_router)
     app.include_router(claims_router)
+    app.include_router(collection_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.middleware('http')(private_response_headers)
     app.include_router(public_router)

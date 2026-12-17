@@ -64,6 +64,19 @@ npm.cmd --prefix frontend ci
 
 五种认领状态沿用既有设计。补件保留材料历史，不引入额外状态；补件要求未满足时不能验证或审核通过。提交、撤回与审核支持重复请求识别及版本冲突检查，同门户最多一份待处理申请，已认领门户不能再次申请。联系方式与证明材料仅申请人、管理员可见，不进入公开门户或审计详情。当前证明材料支持文字说明与HTTPS链接，不提供附件上传，也不自动抓取证明链接。详细接口与事务规则见[认领与门户维护说明](docs/claims.md)。
 
+## 管理员采集任务
+
+启动前在 PowerShell 设置 `$env:VITE_COLLECTION_TASKS='true'`，然后按上文启动项目。已运行的前端需重启才能加载开关。管理员登录后进入“采集任务”。默认后端已提供来源、任务列表、创建、详情及四个控制操作。空库需先[登记获准的来源](docs/p02-collection-tasks.md#接入与运行)。
+
+执行器独立运行。在仓库根目录另开终端，使用同一数据库配置执行以下命令。
+
+```powershell
+Set-Location backend
+../.venv/Scripts/python.exe -m app.collection_executor
+```
+
+按 Ctrl+C 结束执行器，再关闭本地服务。执行器离线时新任务保持待执行，重启后可领取就绪任务。
+
 ## 导入首条真实样本
 
 从backend目录执行。命令使用OpenAlex单作品公开API，来源和许可记录见docs/data-sources.md。采集器支持AASP_HTTP_PROXY，Windows下也读取当前系统代理。

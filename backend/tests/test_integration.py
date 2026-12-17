@@ -74,7 +74,7 @@ def test_invalid_number(tmp_path, name):
         db.pending_migrations(tmp_path, {})
 
 
-@pytest.mark.parametrize('path', ['/statistics', '/achievements/{other_id}'])
+@pytest.mark.parametrize('path', ['/statistics', '/achievements/{other_id}', '/admin/collection-tasks'])
 def test_conflicting_router(path):
     module = APIRouter(prefix='/api')
     module.add_api_route(path, lambda: {})

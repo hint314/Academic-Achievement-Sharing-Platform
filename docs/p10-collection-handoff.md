@@ -2,7 +2,7 @@
 
 2026-12-15　｜　FR-01～05　｜　[PR #4](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pull/4)
 
-**交付状态**　页面、请求模块和模拟测试已完成。核对基线为 `main@046dd1e` 和前端实现 `5dd2239`。此时后端只提供命令行采集，[OpenAPI 快照](openapi.json)未注册下列任务接口，公共导航也未挂载页面。下面列出前端实际使用的模拟约定，供联调核对。
+**接入状态**　默认应用已注册以下八个操作，详见 [OpenAPI](openapi.json)。启动前设置 `$env:VITE_COLLECTION_TASKS='true'`，按[执行器说明](p02-collection-tasks.md)单独启动后台进程。下文保留最初的分工和模拟样例。
 
 ## 谁接手，交付什么
 
@@ -14,12 +14,9 @@
 | 9 号 · 前端集成 | 按下文挂载管理员路由及菜单 | 管理员可以进入，普通用户直接访问也会被拒绝 |
 | 11 号 · 测试 | 将真实链路加入隔离回归，保留[模拟用例](../frontend/tests/collection-tasks.spec.ts) | 分别记录模拟、真实联调和未测项，附脱敏证据 |
 
-## 联调前先确认的差异
+## 已确认的接口约定
 
-1. [现行 SPEC](specs.md) 的规划段使用 `id`，[并行开发交接 B](https://github.com/hint314/Academic-Achievement-Sharing-Platform/blob/980853ce9891f328db069dd27cb11a8ee2219975/docs/parallel.md)和页面使用十进制字符串 `task_id`。请 1、2 号统一字段。路径使用任务编号，不能用批次 `run_id` 代替。
-2. 两个列表暂按 `{ "items": [...] }` 读取，前端只筛选已返回的数据。请确认是否分页、排序以及来源启用状态。若服务端分页，10 号需接通翻页与筛选，避免只展示第一页。
-3. 创建表单沿用 [CLI 采样限制](../backend/app/collect.py)，只提交论文关键词和 1–25 条的采样上限。请确认是否增加成果类型、采集模式或范围。上限不等于实际总量。
-4. 目前动作成功后直接用响应中的任务替换原行。请确认是否同一任务编号、是否返回完整 JSON。如只返回受理回执、空响应或新任务编号，须先适配请求模块和详情回查。暂停使用独立的 `PAUSED`，不把 `STOPPED` 当作暂停。
+任务路径使用十进制字符串 task_id。来源与任务列表均返回 items 数组，任务按编号倒序返回，前端在本地筛选。创建参数为来源、请求键和论文采样条件，限制 1–25 条。控制操作返回同一任务的完整详情。
 
 ## 接口清单
 
@@ -88,22 +85,6 @@
 | 422 | 提示检查来源、关键词和条数 |
 | 网络异常或服务故障 | 提示重试。轮询单项失败时保留旧数据，提示任务编号 |
 | 任务失败或来源受限 | 即使 HTTP 成功也检查状态及错误码。`TIMEOUT`、`RATE_LIMITED` 有专门提示。错误码只传脱敏标识 |
-
-## 9 号挂载示例
-
-真实接口确认后，在 [router/index.ts](../frontend/src/router/index.ts) 导入 `collectionTasksApi`，将以下对象加入现有 routes。在 [App.vue](../frontend/src/App.vue) 的 ADMIN 导航中增加指向此路径的“采集任务”链接。未传 client 时页面只显示尚未接入提示。
-
-```ts
-import { collectionTasksApi } from '../collectionTasks'
-
-const collectionRoute = {
-  path: '/admin/collection-tasks',
-  name: 'admin-collection-tasks',
-  component: () => import('../views/CollectionTasksView.vue'),
-  meta: { requiresAuth: true, adminOnly: true },
-  props: { client: collectionTasksApi },
-}
-```
 
 ## 验收与回退
 

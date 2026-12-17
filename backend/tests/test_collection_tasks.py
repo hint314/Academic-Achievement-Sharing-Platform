@@ -1,4 +1,4 @@
-"""2 号独立挂载和故障演练。仅用 conftest 的临时库和本地固定样本。"""
+"""默认应用采集任务和故障演练。仅用 conftest 的临时库和本地固定样本。"""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
@@ -11,21 +11,15 @@ from sqlalchemy import func, select, update
 
 from app import auth, collect, db
 from app import collection_executor as worker
-from app.collection_tasks import router
-from app.main import app, create_app
+from app.main import app
 from factories import WEB, create_account, csrf, login, name
 
 PATH = '/api/admin/collection-tasks'
 SOURCES = '/api/admin/collection-sources'
 
 
-@pytest.fixture(scope='module')
-def mounted():
-    return create_app(router)
-
-
 @pytest.fixture
-def admin(mounted, admin_session, monkeypatch, tmp_path):
+def admin(admin_session, monkeypatch, tmp_path):
     token, session = admin_session
     monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
     # 现有 CLI 的导入函数默认写真实标志，隔离夹具将本次生成的成果标回模拟。
@@ -48,7 +42,7 @@ def admin(mounted, admin_session, monkeypatch, tmp_path):
 
     monkeypatch.setattr(collect, 'fetch_openalex', offline)
     monkeypatch.setattr(collect, 'fetch_dblp', offline)
-    with TestClient(mounted, headers={**WEB, **csrf(session)}, cookies={auth.COOKIE: token}) as client:
+    with TestClient(app, headers={**WEB, **csrf(session)}, cookies={auth.COOKIE: token}) as client:
         yield client
         # 同一测试库还有其他模块的 CLI 任务，只清理本组未结束的测试任务。
         for row in client.get(PATH).json()['items']:
@@ -87,9 +81,13 @@ def sample(i):
             'primary_topic': {'id': 'https://openalex.org/T900', 'display_name': '模拟领域'}}
 
 
-def test_schema_only_on_local_app(mounted):
-    paths = mounted.openapi()['paths']
-    assert PATH not in app.openapi()['paths']
+def test_collection_schema_on_default_app():
+    paths = app.openapi()['paths']
+    assert 'get' in paths[SOURCES] and 'get' in paths[PATH]
+    detail_path = PATH + '/{task_id}'
+    assert 'get' in paths[detail_path]
+    for action in ('pauses', 'resumptions', 'stops', 'retries'):
+        assert 'post' in paths[f'{detail_path}/{action}']
     assert set(paths[PATH]['post']['responses']) == {'202', '401', '403', '409', '422'}
     operations = [op for url, methods in paths.items() if url.startswith('/api/admin/collection-')
                   for op in methods.values()]
@@ -97,8 +95,8 @@ def test_schema_only_on_local_app(mounted):
     assert all(op['x-access'] == '管理员' for op in operations)
 
 
-def test_access(mounted, admin, payload):
-    with TestClient(mounted, headers=WEB, client=(name(), 50000)) as client:
+def test_access(admin, payload):
+    with TestClient(app, headers=WEB, client=(name(), 50000)) as client:
         assert client.get(SOURCES).status_code == client.get(PATH).status_code == 401
         assert client.post(PATH, json=payload).status_code == 401
         user = login(client, create_account())
@@ -138,7 +136,7 @@ def test_validation(admin, payload):
     assert admin.post(PATH, json=dict(payload, source_id='99999999')).status_code == 422
 
 
-def test_concurrent_creation_claim_and_commands(admin, payload, mounted):
+def test_concurrent_creation_claim_and_commands(admin, payload):
     def race(fn):
         start = Barrier(2, timeout=10)
 
@@ -154,7 +152,7 @@ def test_concurrent_creation_claim_and_commands(admin, payload, mounted):
     leases = race(lambda _: worker.claim())
     assert leases.count(None) == 1
     current = detail(admin, tasks[0])
-    with TestClient(mounted, headers=WEB, client=(name(), 50001)) as other:
+    with TestClient(app, headers=WEB, client=(name(), 50001)) as other:
         other.headers.update(csrf(login(other, create_account(role='ADMIN'))))
 
         def change(i):
