@@ -2,7 +2,7 @@
 
 FR-01～05 · @pxr · `feat/p02-collection-tasks` · 基线 `main@e8ec03f`
 
-本模块交付独立的 FastAPI 路由和 MySQL 后台执行进程。默认应用和前端导航仍由集成人员维护。接口对照 [10 号移交说明](p10-collection-handoff.md)，本机验证见 [开发日志](../开发日志/pxr.md)。
+本模块交付独立的 FastAPI 路由和 MySQL 后台执行进程。默认应用已注册全部八个操作。接口对照 [10 号移交说明](p10-collection-handoff.md)，本机验证见 [开发日志](../开发日志/pxr.md)。
 
 ## 用固定样本验收
 
@@ -19,16 +19,9 @@ Pop-Location
 
 ## 接入与运行
 
-1. 由 1 号合入 [迁移 102_01](../backend/migrations/102_01_collection_tasks.sql)。保留 001～004，使用项目迁移器执行。新表 `collection_job` 保存请求键、适配器和当前页，`collection_command` 保存控制命令。只有新接口创建的任务会被领取。
-2. 由 1 号在应用创建时引入 `from .collection_tasks import router as collection_router`，将路由传入 `create_app(collection_router)`。已有其他模块时一起传入，只注册一次。正式接入前请确认来源接口归属、列表范围和 `task_id` 字段，同步 SPEC 并按评审结果生成 OpenAPI。默认快照检查不覆盖临时路由。
-3. 由 9 号按 [页面挂载示例](p10-collection-handoff.md) 传入 `collectionTasksApi`。10 号核对按钮、进度轮询与错误展示。11 号在隔离环境复测实际菜单和浏览器链路。
-
-未正式挂载前，可在已运行本地 MySQL 的情况下从仓库根目录进入 `backend`，用以下命令在本机单独运行接口。确保 8000 端口空闲。管理员账号沿用已有登录流程。
-
-```powershell
-Set-Location backend
-../.venv/Scripts/python.exe -X utf8 -c "import uvicorn; from app.main import create_app; from app.collection_tasks import router; uvicorn.run(create_app(router), host='127.0.0.1', port=8000)"
-```
+1. 启动时通过项目迁移器执行 [102_01](../backend/migrations/102_01_collection_tasks.sql)。只有任务接口创建的任务会被执行器领取。
+2. `app.main:app` 和 `create_app()` 均已挂载采集路由。测试和本地启动直接使用默认应用，重复传入同一路由会触发冲突检查。
+3. 按 [README](../README.md#管理员采集任务) 设置前端开关并启动项目。管理员访问 `/admin/collection-tasks`，可从 [OpenAPI](openapi.json) 核对请求和响应。
 
 另开一个终端，从仓库根目录进入 `backend` 运行执行器。空库的来源列表为空。仅在确认许可和访问条件后执行对应的登记命令。登记复用 CLI 的 `ensure_context`，不会重新启用被停用或撤销许可的来源。已有来源可跳过登记。
 

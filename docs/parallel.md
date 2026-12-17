@@ -43,7 +43,7 @@
 
 ## 交接 B · 2 → 10
 
-[暂停中的模拟响应](examples/task.json)供前端直接读取。以下是规划接口，正式接入前由 1 号核对快照。管理员创建任务使用 `POST /api/admin/collection-tasks`，提交 source_id、request_key、parameters，返回 202 和任务详情。查询使用 `GET /api/admin/collection-tasks/{task_id}`。
+[暂停中的模拟响应](examples/task.json)供前端直接读取。以下接口已纳入[默认应用契约](openapi.json)。管理员创建任务使用 `POST /api/admin/collection-tasks`，提交 source_id、request_key、parameters，返回 202 和任务详情。查询使用 `GET /api/admin/collection-tasks/{task_id}`。
 
 | 页面依赖的字段 | 类型和口径 |
 |---|---|
