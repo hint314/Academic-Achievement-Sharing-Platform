@@ -9,10 +9,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import iter_route_contexts
 from pydantic import AfterValidator, Field
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, select
 
 from . import contracts as c
 from .db import connection, tables
+from .search import search_achievements
 from .statistics import overview
 from .auth import allowed_origins, router as auth_router
 from .claims import router as claims_router
@@ -75,6 +76,9 @@ def check_year(year: int) -> int:
 def achievements(
     q: str = Query('', max_length=200),
     achievement_type: c.AchievementType | None = None,
+    field_id: list[Annotated[int, Field(ge=1, le=2**64 - 1)]] | None = Query(
+        None, description='主领域 ID。可重复传入，匹配任一所选主领域。',
+    ),
     year: Annotated[int, Field(ge=1900), AfterValidator(check_year)] | None = Query(
         None, description='1900 年至服务端当前年份的下一年（含）',
     ),
@@ -85,26 +89,10 @@ def achievements(
     db=Depends(connection),
 ):
     t = tables()
-    a, rel, scholar = (t[name] for name in ('achievement', 'achievement_scholar', 'scholar'))
-    conditions = [public_condition(t)]
-    if q.strip():
-        author_match = exists(
-            select(rel.c.id).select_from(rel.join(scholar))
-            .where(rel.c.achievement_id == a.c.id, scholar.c.name.contains(q.strip(), autoescape=True))
-        )
-        conditions.append(or_(a.c.title.contains(q.strip(), autoescape=True), author_match))
-    if achievement_type:
-        conditions.append(a.c.achievement_type == achievement_type)
-    if year:
-        conditions.append(a.c.year == year)
-    if open_access:
-        conditions.append(a.c.open_access_status == open_access)
-    order = a.c.year.desc() if sort == 'newest' else a.c.year.asc()
-    rows = db.execute(
-        select(a).where(*conditions).order_by(a.c.year.is_(None), order, a.c.id.asc())
-        .offset((page - 1) * page_size).limit(page_size)
-    ).all()
-    total = db.execute(select(func.count()).select_from(a).where(*conditions)).scalar_one()
+    rows, total = search_achievements(
+        db, t, public_condition(t), q=q, achievement_type=achievement_type,
+        field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
+    )
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 

@@ -9,7 +9,7 @@
 | FR-16～18 领域 | collect.field_for_work、research_field | 公开链路含分类夹具 | 领域树维护、版本和防环 |
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
-| FR-27～30 检索 | [main.py](../backend/app/main.py)、[ResearchView](../frontend/src/views/ResearchView.vue) | [检索浏览器测试](../frontend/tests/public-chain.spec.ts) | 分面、相关性、独立学者检索 |
+| FR-27～30 检索 | [search.py](../backend/app/search.py)、[成果发现](../frontend/src/views/DiscoveryView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性、独立学者检索 |
 | FR-31～33 统计与创新 | main.statistics、[api.ts](../frontend/src/api.ts) | 公开链路基础计数 | 机构排名、领域分布、合作、创新 |
 | FR-34～36 审计监控 | auth.audit、claims.audit、audit_log | 认领回归覆盖审计失败回滚 | 查询、监控、日志保护验证 |
 
@@ -71,9 +71,11 @@
 
 现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、definition、generated_at，年份为空的成果只参与总数和类型计数。
 
+可选 `field_id` 按主领域筛选，例如 `field_id=42&field_id=81` 匹配任一所选领域，再与关键词、成果类型、年份和开放状态等条件取交集。领域 ID 是正整数，未匹配的合法 ID 返回空结果。列表和总量使用相同的公开范围。成果发现页支持单选，领域选项来自公开统计的 `by_field`，切换领域回到第 1 页。
+
 规划约定如下。
 
-- 保留原参数和默认顺序。新增 field_id、institution_id、source_id，重复参数表示同维并集，不同维度交集。领域和来源分面按主领域、主来源各计一次。已有多来源关联仍在详情展示。主来源选择及回填方案须先在迁移评审中确定。
+- 保留原参数和默认顺序。新增 institution_id、source_id，重复参数表示同维并集，不同维度交集。领域和来源分面按主领域、主来源各计一次。已有多来源关联仍在详情展示。主来源选择及回填方案须先在迁移评审中确定。
 - 新增 sort=relevance 时沿用第一小组 SPEC 的文本、时效、质量、来源权重 0.60 / 0.20 / 0.15 / 0.05。按未舍入分数排序，最终用 ID 消除并列。切换排序不改变命中集合。
 - 检索返回新增 facets 和 snapshot_token。每个桶为 `{"key":"42","label":"示例领域","count":3}`。按规范成果 ID 去重后计算 total 与分面，再分页。统计接收相同筛选与快照，未传筛选保留全库概览。快照失效时返回 409，客户端重新查询，权限收紧立即生效。
 - 机构排名按机构内不同成果计数，同机构多作者只计一次。基础合作关系按无序学者对及不同共同成果计数，排除自环。样本不足需提示，统计展示范围、样本量、口径与更新时间。创新项待团队选定，候选为可交互合作网络。

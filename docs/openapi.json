@@ -1759,6 +1759,29 @@
             }
           },
           {
+            "description": "主领域 ID。可重复传入，匹配任一所选主领域。",
+            "in": "query",
+            "name": "field_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maximum": 18446744073709551615,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "主领域 ID。可重复传入，匹配任一所选主领域。",
+              "title": "Field Id"
+            }
+          },
+          {
             "description": "1900 年至服务端当前年份的下一年（含）",
             "in": "query",
             "name": "year",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type Achievement, type Statistics } from '../api'
 import { accessNames, detailLink, updated } from '../research'
@@ -7,9 +7,11 @@ import { accessNames, detailLink, updated } from '../research'
 const route = useRoute()
 const router = useRouter()
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access = ref('')
+const field = ref('')
 const page = ref(1), total = ref(0), items = ref<Achievement[]>([])
 const busy = ref(false), error = ref('')
 const stats = ref<Statistics>()
+const fields = computed(() => stats.value?.by_field ?? [])
 const retry = ref(0)
 const maxYear = new Date().getFullYear() + 1
 
@@ -21,6 +23,7 @@ onMounted(async () => {
 function search(target = 1) {
   const query = {
     q: q.value.trim() || undefined, achievement_type: kind.value || undefined,
+    field_id: field.value || undefined,
     year: year.value || undefined, open_access: access.value || undefined,
     sort: sort.value === 'oldest' ? sort.value : undefined, page: target > 1 ? String(target) : undefined,
   }
@@ -36,6 +39,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   const param = (key: string) => typeof route.query[key] === 'string' ? route.query[key] : ''
   q.value = param('q').slice(0, 200)
   kind.value = Object.hasOwn(typeNames, param('achievement_type')) ? param('achievement_type') : ''
+  field.value = param('field_id')
   access.value = Object.hasOwn(accessNames, param('open_access')) ? param('open_access') : ''
   year.value = param('year')
   sort.value = param('sort') === 'oldest' ? 'oldest' : 'newest'
@@ -45,6 +49,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   error.value = ''
   const params = new URLSearchParams({ q: q.value, page: String(page.value), page_size: '10', sort: sort.value })
   if (kind.value) params.set('achievement_type', kind.value)
+  if (field.value) params.set('field_id', field.value)
   if (year.value) params.set('year', year.value)
   if (access.value) params.set('open_access', access.value)
   try {
@@ -75,6 +80,13 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
         <select v-model="kind" aria-label="成果类型" @change="search()">
           <option value="">全部类型</option>
           <option v-for="(name,key) in typeNames" :key="key" :value="key">{{ name }}</option>
+        </select>
+        <select v-model="field" class="field-select" aria-label="领域" @change="search()">
+          <option value="">全部领域</option>
+          <option v-if="field && !fields.some(option => option.key === field)" :value="field">
+            领域 {{ field }}
+          </option>
+          <option v-for="option in fields" :key="option.key" :value="option.key">{{ option.label }}</option>
         </select>
         <input v-model="year" type="number" min="1900" :max="maxYear" aria-label="年份" placeholder="年份" @change="search()">
         <select v-model="access" aria-label="开放状态" @change="search()">
@@ -125,3 +137,9 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.field-select {
+  max-width: 100%;
+}
+</style>
