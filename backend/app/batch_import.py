@@ -15,6 +15,7 @@ from sqlalchemy.exc import DataError, SQLAlchemyError
 
 from . import collect
 from .db import engine, tables
+from .quality import valid_id
 
 OUTCOMES = ('published', 'unchanged', 'review_required', 'failed')
 NonemptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -72,15 +73,11 @@ def parse_line(line, number, manifest):
     if work.get('source', manifest.source) != manifest.source:
         raise BatchInputError(f'第 {number} 行的来源与清单不一致')
     identity = work.get('id')
-    if not isinstance(identity, str) or not identity.isascii() or len(identity) > 255:
-        return 'INVALID_SOURCE_ID'
-    for source, spec in collect.SOURCES.items():
-        prefix = spec['prefix']
-        if identity.startswith(prefix) and len(identity) > len(prefix):
-            if source != manifest.source:
-                raise BatchInputError(f'第 {number} 行的来源与清单不一致')
-            return work
-    return 'INVALID_SOURCE_ID'
+    if isinstance(identity, str) and any(
+        identity.startswith(spec['prefix']) for source, spec in collect.SOURCES.items() if source != manifest.source
+    ):
+        raise BatchInputError(f'第 {number} 行的来源与清单不一致')
+    return work if valid_id(identity, manifest.source) else 'INVALID_SOURCE_ID'
 
 
 def read_batch(path):

@@ -18,6 +18,10 @@ export const reviewIssueNames: Record<string, string> = {
   SOURCE_CHANGED_REVIEW_REQUIRED: '来源内容发生变化',
   TITLE_INVALID: '题名不符合规则',
   YEAR_INVALID: '年份不符合规则',
+  DATE_INVALID: '出版日期无效或与年份不一致',
+  URL_INVALID: '来源链接无效或未使用 HTTPS',
+  SENSITIVE_FIELD: '来源包含敏感字段',
+  ID_INVALID: '标识符格式无效',
   CLASSIFICATION_REQUIRED: '缺少领域分类',
   TYPE_REVIEW_REQUIRED: '类型需要复核',
 }
@@ -30,7 +34,7 @@ export const blockingReasonNames: Record<string, string> = {
   TARGET_MISSING: '没有找到可更新的规范成果。',
   TARGET_MERGED: '目标成果已经合并，当前不能批准。',
   MAPPING_CONFLICT: '来源记录已经关联其他成果，请重新核对。',
-  PROPOSAL_INVALID: '提案中的题名或年份不符合发布规则。',
+  PROPOSAL_INVALID: '来源变更未通过质量检查，请核对问题明细。',
 }
 
 export interface ReviewAchievement {

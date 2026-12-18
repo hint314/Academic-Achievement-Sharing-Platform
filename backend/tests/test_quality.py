@@ -171,6 +171,19 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_batch(path, self.output, 0)
 
+    def test_published_or_replayed_without_quality_issues_still_differs(self):
+        changes = [{'publication_date': '2025-02-30'}, {'source_url': 'http://example.invalid'},
+                   {'extra': {'email': 'synthetic@example.invalid'}}]
+        payload = b'\n'.join(json.dumps({**WORK, **fields}).encode() for fields in changes)
+        summary = run_batch(self.prepare(payload, count=3), self.output, 2026)
+        rows = lines(self.output / 'issues.jsonl')
+        for status in ('published', 'unchanged'):
+            progress = dict.fromkeys(('published', 'unchanged', 'review_required', 'failed'), 0)
+            progress[status] = 3
+            receipt = {**summary, 'progress': progress,
+                       'rows': [dict(row, status=status, issues=[]) for row in rows]}
+            self.assertEqual(reconcile(summary, rows, receipt)['comparison'], {'DIFFERENT': 3})
+
     def test_repeat_preserves_issues_and_flags_missing_review(self):
         path = EXAMPLES / 'manifest.json'
         summary = run_batch(path, self.output, 2026)
