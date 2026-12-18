@@ -304,21 +304,24 @@ def test_revoked_source_can_be_rejected_but_not_approved(tmp_path, review_app, r
 
 
 def test_invalid_changed_fields_can_only_be_rejected(tmp_path, review_app, review_admin):
-    original = sample_work()
-    import_one(tmp_path / 'original', original)
-    changed = import_one(tmp_path / 'changed', {
-        **original, 'title': '有效标题', 'publication_year': 1800,
-    })
-    review_id = int(changed['etl_result_id'])
-    assert set(changed['issues']) == {
-        'YEAR_INVALID', 'SOURCE_CHANGED_REVIEW_REQUIRED',
+    cases = {
+        'YEAR_INVALID': {'publication_year': 1800},
+        'DATE_INVALID': {'publication_date': '2025-02-29'},
+        'URL_INVALID': {'source_url': 'http://example.invalid'},
+        'SENSITIVE_FIELD': {'extra': {'email': 'synthetic@example.invalid'}},
     }
     with logged_client(review_app, review_admin) as admin:
-        detail = admin.get(f'/api/admin/reviews/{review_id}').json()
-        assert detail['kind'] == 'SOURCE_CHANGE'
-        assert 'PROPOSAL_INVALID' in detail['blocking_reasons']
-        assert action(admin, review_id).status_code == 409
-        assert action(admin, review_id, decision='reject', reason='异常年份不能发布').status_code == 200
+        for issue, changes in cases.items():
+            original = sample_work()
+            import_one(tmp_path / issue / 'original', original)
+            changed = import_one(tmp_path / issue / 'changed', {**original, 'title': '有效标题', **changes})
+            review_id = int(changed['etl_result_id'])
+            assert set(changed['issues']) == {issue, 'SOURCE_CHANGED_REVIEW_REQUIRED'}
+            detail = admin.get(f'/api/admin/reviews/{review_id}').json()
+            assert detail['kind'] == 'SOURCE_CHANGE'
+            assert 'PROPOSAL_INVALID' in detail['blocking_reasons']
+            assert action(admin, review_id).status_code == 409
+            assert action(admin, review_id, decision='reject', reason='异常记录不能发布').status_code == 200
 
 
 def test_identical_approval_replays_once_and_audit_failure_rolls_back(

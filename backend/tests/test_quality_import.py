@@ -5,8 +5,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
-from app import batch_import, collect, quality
+from app import batch_import, collect, db, quality
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'docs' / 'examples'
@@ -39,7 +40,7 @@ def test_reconcile_real_import_and_replay(tmp_path, monkeypatch):
         assert (tmp_path / 'quality-1' / name).read_bytes() == (tmp_path / 'quality-2' / name).read_bytes()
 
 
-def test_quality_differences_survive_replay(tmp_path, monkeypatch):
+def test_quality_blocks_invalid_publications_and_preserves_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
     directory = tmp_path / 'sample'
     subprocess.run([sys.executable, ROOT / 'scripts' / 'p05_sample.py', directory], check=True)
@@ -48,13 +49,30 @@ def test_quality_differences_survive_replay(tmp_path, monkeypatch):
     first = reconcile_import(manifest, tmp_path, 1)
     replay = reconcile_import(manifest, tmp_path, 2)
     assert (directory / 'records.jsonl').read_bytes() == original
-    assert first['comparison'] == {'MATCH': 9, 'UNCHANGED': 1, 'RULE_MAPPING': 4, 'DIFFERENT': 3}
-    assert replay['comparison'] == {'MATCH': 5, 'UNCHANGED': 9, 'DIFFERENT': 3}
+    assert first['import_progress'] == dict(published=3, unchanged=1, review_required=8, failed=5)
+    assert first['comparison'] == {'MATCH': 10, 'UNCHANGED': 1, 'RULE_MAPPING': 6}
+    assert replay['comparison'] == {'MATCH': 5, 'UNCHANGED': 12}
+    assert [row['import_status'] for row in first['rows'][7:10]] == ['review_required'] * 3
     for result in (first, replay):
         assert result['total'] == 17
         assert result['progress'] == {'PASSED': 4, 'REVIEW_REQUIRED': 3, 'ISOLATED': 5, 'REJECTED': 5}
-        assert {row['line']: row['quality_issues'] for row in result['rows'] if row['result'] == 'DIFFERENT'} == {
-            8: ['DATE_INVALID'], 9: ['URL_INVALID'], 10: ['SENSITIVE_FIELD'],
-        }
+        for row, issue in zip(result['rows'][7:10], ('DATE_INVALID', 'URL_INVALID', 'SENSITIVE_FIELD'), strict=True):
+            assert row['import_issues'] == row['quality_issues'] == [issue]
+    receipt = json.loads((tmp_path / 'import-1.json').read_bytes())
+    t = db.tables()
+    etl, links = t['etl_record_result'], t['achievement_source']
+    with db.engine().connect() as conn:
+        for row in receipt['rows'][7:10]:
+            result = conn.execute(select(etl).where(etl.c.id == int(row['etl_result_id']))).one()
+            assert result.status == 'REVIEW_REQUIRED' and result.achievement_id is None
+            assert 'synthetic@example.invalid' not in str(result.normalized_payload)
+            assert conn.scalar(select(links.c.achievement_id).where(
+                links.c.source_record_id == int(row['source_record_id']))) is None
+        title = conn.scalar(select(t['achievement'].c.title).join(links).where(
+            links.c.source_record_id == int(receipt['rows'][0]['source_record_id'])))
+        assert title == 'FAST 检索'
+    raw = json.loads((tmp_path / receipt['rows'][0]['raw_object_key']).read_bytes())
+    assert raw == json.loads(original.splitlines()[0])
+    assert 'synthetic@example.invalid' not in str(receipt)
     for output in tmp_path.glob('quality-*/*'):
         assert b'synthetic@example.invalid' not in output.read_bytes()

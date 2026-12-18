@@ -8,7 +8,7 @@
 
 本机通过VPN访问作品搜索接口遇到429，未继续重试；单作品接口访问成功。首条运行样本为官方文档示例W2741809807，对应The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles。通过单作品接口获取，保存原始引用、来源和处理结果。无需下载全文。
 
-分类采用来源API的primary_topic层级，导入规则版本openalex-import-v1表示本项目规则版本。它不代表教育部目录版本。缺少可靠分类、类型不支持或来源更新的记录进入复核。
+分类采用来源 API 的 `primary_topic` 层级，沿用项目分类版本 `openalex-import-v1`。OpenAlex 和 DBLP 的导入规则分别升级为 `openalex-import-v2` 和 `dblp-import-v2`，共用[论文清洗规则](p05-quality.md)。缺少可靠分类、类型不支持或来源更新的记录进入复核。
 
 来源与规范
 

@@ -21,6 +21,8 @@
 
 离线论文批次使用[清单与 JSONL](p04-batch-import.md)导入，四类计数为 `published`、`unchanged`、`review_required`、`failed`。对账按批次和原始行号定位，待复核行提供来源修订与 ETL 结果编号。模拟批次进入隔离测试库。
 
+批量导入、在线采集及后台任务在 `collect.import_record` 共用[论文清洗规则](p05-quality.md)。保留原始证据，规范标题统一全半角、空白和 HTML 处理。非法日期、显式无效来源链接及敏感字段均阻止直接发布，入库计入 `review_required`。来源变更含此类问题时禁止批准。相同内容重放沿用历史处理结论。
+
 管理员使用 `GET /api/admin/collection-sources` 查询可用来源，使用 `GET /api/admin/collection-tasks` 按任务编号倒序查询后台任务。列表均返回 `{"items":[]}` 或带数据的 items 数组。详情和四个控制动作见[接口说明](p02-collection-tasks.md)。写请求校验浏览器来源和 CSRF。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。按[任务样例](examples/task.json)返回 task_id、status、processed、total、error_code 五个展示字段，并保留 run_id、source_id、version 和 progress。标识与版本为字符串，processed 为四类计数之和，未知总量返回 null，正常时 error_code 为 null。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
 
 - 待执行 PENDING → RUNNING → SUCCEEDED 或 FAILED。RUNNING 可暂停为 PAUSED，恢复从已提交的检查点继续。可恢复错误通过 RETRYING 重试，间隔 1、2、4、8 分钟，耗尽后 FAILED。停止后为 STOPPED。相同 run_id 重放不得新增重复成果。

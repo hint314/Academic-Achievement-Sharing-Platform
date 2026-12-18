@@ -332,6 +332,24 @@ def test_row_rollback_and_counts(admin, payload, monkeypatch):
         assert conn.scalar(select(func.count()).select_from(raw).where(raw.c.external_id == sample(10)['id'])) == 0
 
 
+def test_online_task_applies_paper_quality_rules(admin, payload, monkeypatch):
+    records = [dict(sample(51), publication_date='2025-02-29'),
+               dict(sample(52), source_url='http://example.invalid/test'),
+               dict(sample(53), extra={'email': 'synthetic@example.invalid'}),
+               dict(sample(54), title='  <b>ＡＢ</b>：   检索²  ')]
+    monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: records)
+    task = create(admin, payload)
+    assert worker.run_once()
+    result = detail(admin, task)
+    assert result['progress'] == dict(published=1, unchanged=0, review_required=3, failed=0)
+    t = db.tables()
+    raw, links, paper = t['source_record'], t['achievement_source'], t['achievement']
+    with db.engine().connect() as conn:
+        published = conn.execute(select(raw.c.external_id, paper.c.title).select_from(
+            raw.join(links).join(paper)).where(raw.c.task_id == int(task['task_id']))).all()
+        assert published == [(records[3]['id'], 'AB: 检索²')]
+
+
 def test_failure_before_commit_reuses_snapshot_on_retry(admin, payload, monkeypatch):
     original = collect.import_record
     attempts = []

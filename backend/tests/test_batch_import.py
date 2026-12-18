@@ -66,19 +66,21 @@ def test_sample_replay_and_audit_references(raw_folder):
         )) == 2
         achievement = t['achievement']
         assert connection.scalar(select(achievement.c.synthetic).where(
-            achievement.c.title == '模拟论文：图检索'
+            achievement.c.title == '模拟论文:图检索'
         )) == 1
 
 
 def test_bad_rows_are_reported_and_next_row_is_imported(tmp_path, monkeypatch, capsys):
     work = sample_work()
-    manifest = write_batch(tmp_path, ['{', [], sample_work(title=['bad type']), work])
+    manifest = write_batch(tmp_path, ['{', [], sample_work(title=['bad type']),
+                                      sample_work(id='https://openalex.org/Winvalid'), work])
     monkeypatch.setattr(sys, 'argv', ['batch_import', str(manifest)])
     assert batch_import.main() == 1
     report = json.loads(capsys.readouterr().out)
-    assert report['progress'] == {'published': 1, 'unchanged': 0, 'review_required': 0, 'failed': 3}
-    assert [(row['line'], row['issues']) for row in report['rows'][:3]] == [
+    assert report['progress'] == {'published': 1, 'unchanged': 0, 'review_required': 0, 'failed': 4}
+    assert [(row['line'], row['issues']) for row in report['rows'][:4]] == [
         (1, ['INVALID_JSON']), (2, ['RECORD_NOT_OBJECT']), (3, ['RECORD_INVALID']),
+        (4, ['INVALID_SOURCE_ID']),
     ]
     raw = db.tables()['source_record']
     failed_id = report['rows'][2]['external_id']

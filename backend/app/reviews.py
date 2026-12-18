@@ -193,6 +193,9 @@ def blockers_for(row, kind=None):
             and row.mapped_achievement_id != row.target_id):
         problems.append('MAPPING_CONFLICT')
     if kind == 'SOURCE_CHANGE':
+        # 清洗可能已将非法年份置空，不能仅凭清洗后的标题和年份放行。
+        if set(row.issues) & {'YEAR_INVALID', 'DATE_INVALID', 'URL_INVALID', 'SENSITIVE_FIELD'}:
+            problems.append('PROPOSAL_INVALID')
         problems.extend(proposal_blockers(row.normalized_payload))
     # 保持稳定输出顺序，避免客户端文案随集合顺序变化。
     return list(dict.fromkeys(problems))

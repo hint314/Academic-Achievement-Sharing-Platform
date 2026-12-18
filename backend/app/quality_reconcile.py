@@ -2,8 +2,13 @@
 from collections import Counter
 
 IMPORT_STATES = ('published', 'unchanged', 'review_required', 'failed')
-ALIAS = {'TITLE_MISSING': 'TITLE_INVALID', 'DATE_INVALID': 'YEAR_INVALID',
-         'TYPE_UNKNOWN': 'TYPE_REVIEW_REQUIRED'}
+IMPORT_CODES = {'TITLE_MISSING': 'TITLE_INVALID', 'TYPE_UNKNOWN': 'TYPE_REVIEW_REQUIRED'}
+
+
+def import_issues(issues, *, year_only):
+    """保留旧回执中的标题、类型及年份问题码，完整日期错误使用 DATE_INVALID。"""
+    return ['YEAR_INVALID' if year_only and code == 'DATE_INVALID' else IMPORT_CODES.get(code, code)
+            for code in issues]
 
 
 def index_rows(summary, report):
@@ -36,7 +41,8 @@ def index_rows(summary, report):
 def compare(row, receipt):
     status = receipt['status']
     issues = set(row['issues'])
-    if {ALIAS.get(code, code) for code in issues} != set(receipt['issues']):
+    reported = set(receipt['issues'])
+    if set(import_issues(issues, year_only='YEAR_INVALID' in reported)) != reported:
         return 'DIFFERENT'
     if status == 'unchanged':
         # 重放只能证明库内已有这一行，不能据此认定曾发布。
@@ -45,7 +51,7 @@ def compare(row, receipt):
                 'REVIEW_REQUIRED': 'review_required'}[row['status']]
     if status != expected:
         return 'DIFFERENT'
-    if issues != set(receipt['issues']) or row['status'] == 'ISOLATED':
+    if issues != reported or row['status'] == 'ISOLATED':
         return 'RULE_MAPPING'
     return 'MATCH'
 

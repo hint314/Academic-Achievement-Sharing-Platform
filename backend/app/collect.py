@@ -11,13 +11,15 @@ from datetime import datetime, timezone
 import httpx
 from sqlalchemy import insert, select, update
 
+from . import quality
 from .db import ROOT, engine, load_environment, tables
+from .quality_reconcile import import_issues
 
-RULE = 'openalex-import-v1'
+TAXONOMY_VERSION = 'openalex-import-v1'
 SOURCES = {
-    'openalex': {'name': 'OpenAlex', 'prefix': 'https://openalex.org/W', 'rule': RULE,
+    'openalex': {'name': 'OpenAlex', 'prefix': 'https://openalex.org/W', 'rule': 'openalex-import-v2',
                  'url': 'https://api.openalex.org/works', 'license_reference': 'https://help.openalex.org/data/'},
-    'dblp': {'name': 'DBLP', 'prefix': 'https://dblp.org/rec/', 'rule': 'dblp-import-v1',
+    'dblp': {'name': 'DBLP', 'prefix': 'https://dblp.org/rec/', 'rule': 'dblp-import-v2',
              'url': 'https://dblp.org/search/publ/api', 'license_reference': 'https://dblp.org/db/about/copyright.html'},
 }
 TYPE_FIELDS = 'id,doi,title,publication_year,publication_date,type,authorships,primary_topic,open_access,primary_location'
@@ -154,11 +156,11 @@ def field_for_work(db, t, work, source_key='openalex'):
             continue
         code = 'OA:' + part['id'].rsplit('/', 1)[-1]
         existing = db.execute(select(t['research_field'].c.id).where(
-            t['research_field'].c.code == code, t['research_field'].c.taxonomy_version == RULE
+            t['research_field'].c.code == code, t['research_field'].c.taxonomy_version == TAXONOMY_VERSION
         )).scalar()
         if not existing:
             existing = db.execute(insert(t['research_field']).values(
-                code=code, name=part['display_name'], parent_id=parent, taxonomy_version=RULE,
+                code=code, name=part['display_name'], parent_id=parent, taxonomy_version=TAXONOMY_VERSION,
             )).inserted_primary_key[0]
         parent = existing
     return parent
@@ -218,8 +220,10 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
     config = SOURCES[source_key]
     rule = config['rule']
     external_id = work.get('id')
-    if not external_id or not external_id.startswith(config['prefix']):
+    if not quality.valid_id(external_id, source_key):
         raise ValueError('Invalid source work identity')
+    if work.get('title') is not None and not isinstance(work['title'], str):
+        raise ValueError('标题字段类型错误')
     payload, digest = raw_evidence(work)
     raw_folder = ROOT.parent / 'runtime' / 'raw'
     raw_folder.mkdir(parents=True, exist_ok=True)
@@ -230,6 +234,12 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
     if current and current.content_hash == digest:
         # Repeated imports preserve existing results and relations, including later human corrections.
         return 'unchanged'
+    # 摘要和原始证据使用原件，后续复核、入库和版本快照只使用清洗副本。
+    year_only = work.get('publication_date') in (None, '')
+    work, row = quality.clean_record(work, source_key, now().year)
+    title = work['title'] or ''
+    year = work['publication_year']
+    problems = import_issues(row['issues'], year_only=year_only)
     record_values = dict(task_id=task_id, raw_object_key=raw_key, content_hash=digest,
                          license_version='CC0-1.0', rule_version=rule, source_url=external_id,
                          last_ingested_at=now())
@@ -242,18 +252,6 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
         source_record_id=raw_id, task_id=task_id, run_id=run_id, content_hash=digest,
         raw_object_key=raw_key, license_version='CC0-1.0',
     )).inserted_primary_key[0]
-    problems = []
-    title = (work.get('title') or '').strip()
-    year = work.get('publication_year')
-    field_id = field_for_work(db, t, work, source_key)
-    if len(title) < 2 or len(title) > 500:
-        problems.append('TITLE_INVALID')
-    if year is not None and not 1900 <= year <= now().year + 1:
-        problems.append('YEAR_INVALID')
-    if not field_id:
-        problems.append('CLASSIFICATION_REQUIRED')
-    if work.get('type') not in ('article', 'preprint', 'book-chapter', 'proceedings-article', 'review'):
-        problems.append('TYPE_REVIEW_REQUIRED')
     if current:
         problems.append('SOURCE_CHANGED_REVIEW_REQUIRED')
     if problems:
@@ -262,7 +260,7 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
             normalized_payload={'title': title, 'year': year}, issues=problems,
         ))
         return 'review_required'
-    doi = (work.get('doi') or '').removeprefix('https://doi.org/').lower() or None
+    doi = work['doi']
     achievements = t['achievement']
     match = db.execute(select(achievements.c.id).where(
         achievements.c.achievement_type == 'paper', achievements.c.canonical_key == doi
@@ -274,6 +272,7 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
             achievement_id=match, normalized_payload={'title': title}, issues=['CANDIDATE_DUPLICATE'],
         ))
         return 'review_required'
+    field_id = field_for_work(db, t, work, source_key)
     location = work.get('primary_location') or {}
     venue = location.get('source') or {}
     details = {'doi': doi, 'source_identifiers': [external_id], 'journal_or_conference': venue.get('display_name'),
