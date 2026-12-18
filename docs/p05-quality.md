@@ -1,8 +1,58 @@
 # 5 号 · 论文批次清洗与质量报告
 
-分支 `feat/05`，整合基线 `f3dd845`，规则版本 `paper-quality-v1`。4 号批量导入已随 PR #9 合入主分支。5 号读取同一原始批次及其入库回执，单独生成质量结论，保留双方差异。3 号真实批次尚未联调。
+清洗规则为 `paper-quality-v1`。5 号读取 3 号的原始批次副本与 4 号的入库回执，按批次和原始行号对账。2026-12-18 已完成 500 条真实论文元数据的本地联调，另外保留 17 行模拟数据覆盖异常情况。
 
-## 运行与复验
+## 命令行演示
+
+在仓库根目录用 PowerShell 运行。默认用 Python 3.11 标准库生成一批 17 行模拟数据，随后运行清洗，不需要联网、启动服务或配置 MySQL。
+
+```powershell
+.venv/Scripts/python.exe scripts/p05_demo.py
+```
+
+预期通过 4 行、待复核 3 行、隔离 5 行、拒绝 5 行。可重点看第 7 行的多个问题码、第 10 行的敏感字段以及第 12～15 行的坏记录。每次运行会在 `runtime/p05-demo/` 下创建独立目录，终端最后打印 `summary.json` 的位置。汇总包含各批次的标题变动行号、异常行和对账差异。每个 `batch-序号` 子目录保留清洗副本与完整明细。
+
+### 演示真实批次
+
+按 [README](../README.md) 安装后端依赖，以调用 3 号的校验器。首次准备数据时按[采集交接说明](collection-03.md)依次运行下面三条命令。若已有核验通过的批次，只运行第三条，将输入路径替换为包含 `index.json` 的目录。
+
+```powershell
+.venv/Scripts/python.exe scripts/collect_papers.py --count 500 --output runtime/p05-real/input
+.venv/Scripts/python.exe scripts/verify_papers.py runtime/p05-real/input --cache runtime/openalex-cache
+.venv/Scripts/python.exe scripts/p05_demo.py --input runtime/p05-real/input
+```
+
+演示命令会校验交付目录、文件摘要、条数和唯一性。校验器显示的 `快照复现=False` 表示本次未从 gzip 缓存重建，逐字节复验用上面的第二条命令。默认校验基准年为 2026，可用 `--year` 调整。
+
+### 使用 4 号回执对账
+
+可选参数 `--receipts` 指向同一轮保存的回执根目录。每个批次的相对路径为 `<批次号>/import.json`，例如 `openalex-20261014-009/import.json`。以下命令读取已有首轮和重放回执，不会写数据库。回执由[批量导入](p04-batch-import.md)产生，原始数据和回执不随仓库分发。
+
+```powershell
+.venv/Scripts/python.exe scripts/p05_demo.py --input runtime/p05-real/input --receipts runtime/p05-real/results/first
+.venv/Scripts/python.exe scripts/p05_demo.py --input runtime/p05-real/input --receipts runtime/p05-real/results/repeat
+```
+
+可以用 `--output` 指定新的输出目录。目录已存在、批次校验失败或指定的回执缺失、错配时退出码为 2，不覆盖旧目录，也不留下部分结果。离线复验可在 `backend` 目录执行 `../.venv/Scripts/python.exe -m unittest discover -s tests -p "test_quality*.py"`。
+
+## 真实数据联调结果
+
+使用 [3 号采集脚本](../scripts/collect_papers.py)重新获取 OpenAlex 2026-10-14 快照的两个固定分片。7,872 条原始记录经筛选和去重得到 657 条候选，按固定种子选取 500 条，分成 10 批。分片摘要和离线重建结果均通过[复验](../scripts/verify_papers.py)，作品 ID 和 DOI 各有 500 个唯一值。全部记录标记为 `synthetic=false`。
+
+| 核对项 | 空库首轮 | 同库原样重放 |
+|---|---:|---:|
+| 5 号清洗通过 | 500 | 500 |
+| 4 号新增发布 | 500 | 0 |
+| 4 号未变化 | 0 | 500 |
+| 4 号待复核或失败 | 0 | 0 |
+| 按行核对状态与问题码 | 500 MATCH | 500 UNCHANGED |
+| 成果、来源记录、来源修订、来源映射、ETL 结果 | 各 500 | 各 500 |
+
+**字段核对。** 逐条比对标题、年份、出版日期、DOI 规范键、成果类型、主领域编码和来源链接，499 条的七项完全一致。`openalex-20261014-009` 第 33 行的原始标题含全角冒号 `：`，入库保留原标点，清洗副本转为半角 `:`。这行的状态和问题码仍相符。仅凭 MATCH 无法判断所有字段的值是否相同。
+
+**证据与范围。** 运行环境为 Python 3.11.18 和隔离 MySQL 8.0.45，代码版本 `3bb5d49` 与主分支合并提交 `0d94384` 的文件树一致。500 份原始证据的 SHA-256 与库内摘要一致，内容与原始输入逐条相符。重放沿用原来源修订和 ETL 结果编号。上述发布数量仅指隔离库，样本已经过采集端筛选。模拟批次中的三处规则差异仍保留。
+
+## 单批手动运行与复验
 
 在仓库根目录运行以下 PowerShell 命令。清洗和离线测试只用 Python 3.11 标准库。输入、输出放在不同目录，每次选择新的输出目录，保留先前的结果。
 
@@ -61,8 +111,9 @@ Set-Location ..
 
 | 检查 | 实际结果 |
 |---|---|
-| [离线单元测试](../backend/tests/test_quality.py) | 15 项通过。使用 coverage 7.18.0 统计，清洗模块 93%，对账模块 96%，合计 94% |
-| 后端目录运行 `python -m pytest tests -q` | 103 项通过，含两项与 4 号的集成测试，另有 10 个子测试通过。Starlette TestClient 提示 httpx 依赖弃用 |
+| [清洗与对账](../backend/tests/test_quality.py)及[命令行测试](../backend/tests/test_quality_demo.py) | 离线测试 17 项通过，含模拟批次、结果脱敏、重复目录保护和参数检查 |
+| 后端目录运行 `python -m pytest tests -q` | 105 项通过，含两项与 4 号的集成测试，另有 10 个子测试通过。Starlette TestClient 提示 httpx 依赖弃用 |
+| 真实数据命令行复验 | 独立清洗、首轮回执和重放回执各核对 500 条。另测缺失和错配回执，两次均返回 2 且未生成部分报告 |
 | 根目录运行 `python backend/contract.py` | 契约一致，27 条路径、30 个操作 |
 | 前端运行 `npm.cmd run build` | 类型检查和生产构建通过 |
 | 仓库三行样例与 17 行自造批次 | 两轮清洗副本、逐行明细、质量汇总分别逐字节一致。对账文件与原始数据摘要相符，行号连续。自造邮箱值未出现在 5 号的四份输出中 |
