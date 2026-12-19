@@ -56,6 +56,13 @@ def isolated_mysql_module(isolated_mysql):
 
 
 @pytest.fixture
+def fresh_mysql(isolated_mysql):
+    """每个验收场景从空库开始，避免其他场景的成果或待执行任务干扰计数。"""
+    with temporary_mysql_database():
+        yield
+
+
+@pytest.fixture
 def client():
     with TestClient(app, headers=WEB, client=(name(), 50000)) as value:
         yield value
