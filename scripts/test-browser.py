@@ -1,4 +1,5 @@
 """Run Edge tests on private ports and a temporary MySQL schema, then clean up."""
+import argparse
 import os
 import socket
 import subprocess
@@ -39,6 +40,10 @@ def ready(url, process):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--defer-reviews', action='store_true',
+                        help='暂缓独立人工复核页用例，仍运行账号和认领审核测试')
+    args = parser.parse_args()
     if sys.platform != 'win32':
         raise RuntimeError('This local browser runner currently requires Windows and Microsoft Edge.')
     original = db.database_url()
@@ -75,7 +80,11 @@ def main():
             processes.append(process)
             ready(url, process)
         print('Browser QA uses an isolated database and temporary ports. No development accounts are changed.', flush=True)
-        result = subprocess.Popen(['cmd.exe', '/d', '/c', 'npm.cmd run test:e2e'],
+        command = 'npm.cmd run test:e2e'
+        if args.defer_reviews:
+            command += ' -- --grep-invert reviews[.]spec[.]ts'
+            print('Deferred: reviews.spec.ts', flush=True)
+        result = subprocess.Popen(['cmd.exe', '/d', '/c', command],
                                   cwd=ROOT / 'frontend', env=environment, creationflags=subprocess.CREATE_NO_WINDOW,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   encoding='utf-8', errors='replace')

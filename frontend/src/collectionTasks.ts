@@ -10,7 +10,7 @@ export type TaskAction = keyof typeof actionNames
 
 export const actions: Record<TaskStatus, TaskAction[]> = {
   PENDING: ['stops'], RUNNING: ['pauses', 'stops'], PAUSED: ['resumptions', 'stops'],
-  RETRYING: ['stops'], FAILED: ['retries'], SUCCEEDED: [], STOPPED: [],
+  RETRYING: ['pauses', 'stops'], FAILED: ['retries'], SUCCEEDED: [], STOPPED: [],
 }
 
 export interface CollectionTask {
@@ -36,13 +36,15 @@ export function needsUpdate(task: CollectionTask) {
 }
 
 export function taskHint(task: CollectionTask) {
+  if (task.error_code === 'RECORD_INVALID') return '部分记录导入失败，请在详情核对失败条数并检查原始数据。'
+  if (task.error_code === 'SOURCE_DISABLED') return '来源已停用或许可已变更，请先核对来源状态。'
   if (task.error_code === 'RATE_LIMITED') return '来源限流，请等待访问额度恢复。'
   if (task.error_code === 'TIMEOUT') return '来源响应超时，请稍后查看任务状态。'
   if (task.status === 'FAILED') return '采集失败，请核对来源和参数后重试。'
   return task.error_code ? '请根据任务编号和错误码检查采集日志。' : ''
 }
 
-// 规划接口，待快照确认后由管理员路由显式传入。列表和来源的响应结构仅在此处适配。
+// 列表和来源的响应结构仅在此处适配。
 const path = '/admin/collection-tasks'
 export const collectionTasksApi = {
   async sources() {

@@ -8,7 +8,7 @@ from . import collect
 from .db import tables
 
 ACTIONS = {
-    'pauses': ({'RUNNING'}, 'PAUSED'),
+    'pauses': ({'RUNNING', 'RETRYING'}, 'PAUSED'),
     'resumptions': ({'PAUSED'}, 'PENDING'),
     'stops': ({'PENDING', 'RUNNING', 'PAUSED', 'RETRYING'}, 'STOPPED'),
     'retries': ({'FAILED'}, 'PENDING'),

@@ -88,7 +88,7 @@ test('七种状态、未知总量、空批次、筛选和窄屏布局', async ({
   await expect(row('43')).toContainText('TIMEOUT')
   await expect(row('46')).toContainText('空批次')
   for (const id of ['43', '46', '47']) await expect(row(id).getByText('停止', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('暂停', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('暂停', { exact: true })).toHaveCount(2)
   await expect(page.getByText('恢复', { exact: true })).toHaveCount(1)
   await row('42').getByText('详情').click()
   await expect(row('42')).toContainText('待复核 1')
@@ -136,6 +136,19 @@ test('暂停、恢复、取消停止、确认停止与失败重试', async ({ pa
   await page.getByText('重试', { exact: true }).click()
   await expect(page.getByRole('article', { name: '任务 44' })).toContainText('待执行')
   expect(calls.commands).toEqual(['pauses', 'resumptions', 'stops', 'retries'])
+})
+
+test('等待重试时可暂停，已完成但含坏行时显示核对提示', async ({ page }) => {
+  const partial = task('82', 'SUCCEEDED', 3)
+  partial.error_code = 'RECORD_INVALID'
+  partial.progress = { published: 2, unchanged: 0, review_required: 0, failed: 1 }
+  const calls = await openTasks(page, [task('81', 'RETRYING'), partial])
+  const row = page.getByRole('article', { name: '任务 81' })
+  await row.getByRole('button', { name: '暂停' }).click()
+  await expect(row).toContainText('已暂停')
+  await expect(row.getByRole('button', { name: '恢复' })).toBeVisible()
+  expect(calls.commands).toEqual(['pauses'])
+  await expect(page.getByRole('article', { name: '任务 82' })).toContainText('部分记录导入失败')
 })
 
 test('提交前重查版本，409 后重新拉取详情', async ({ page }) => {

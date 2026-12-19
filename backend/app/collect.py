@@ -192,9 +192,11 @@ def save_authors(db, t, achievement_id, source_id, authorships, source_key='open
         relation_id = db.execute(insert(t['achievement_scholar']).values(
             achievement_id=achievement_id, scholar_id=scholar_id, relation_role='AUTHOR',
             author_order=position, raw_name=author['display_name'],
-            is_corresponding_author=authorship.get('is_corresponding', False),
+            is_corresponding_author=bool(authorship.get('is_corresponding')),
             evidence_source={'source': SOURCES[source_key]['name'], 'author_id': author['id']},
         )).inserted_primary_key[0]
+        # 同一作者可能重复列出一个机构，按库内机构编号去重，保留其他作者的关联。
+        linked = set()
         for institution in authorship.get('institutions') or []:
             if not institution.get('id') or not institution.get('display_name'):
                 continue
@@ -206,6 +208,9 @@ def save_authors(db, t, achievement_id, source_id, authorships, source_key='open
                     name=institution['display_name'], external_key=institution['id'],
                     country_region=institution.get('country_code'), institution_type=institution.get('type'),
                 )).inserted_primary_key[0]
+            if inst_id in linked:
+                continue
+            linked.add(inst_id)
             db.execute(insert(t['contribution_institution']).values(
                 contribution_id=relation_id, institution_id=inst_id, original_name=institution['display_name'],
             ))
@@ -217,13 +222,14 @@ def raw_evidence(work):
 
 
 def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key='openalex', *, synthetic=False):
+    if not isinstance(work, dict):
+        raise ValueError('论文记录应为对象')
     config = SOURCES[source_key]
     rule = config['rule']
     external_id = work.get('id')
     if not quality.valid_id(external_id, source_key):
         raise ValueError('Invalid source work identity')
-    if work.get('title') is not None and not isinstance(work['title'], str):
-        raise ValueError('标题字段类型错误')
+    quality.validate_metadata(work)
     payload, digest = raw_evidence(work)
     raw_folder = ROOT.parent / 'runtime' / 'raw'
     raw_folder.mkdir(parents=True, exist_ok=True)

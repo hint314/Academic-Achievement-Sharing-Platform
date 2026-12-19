@@ -91,6 +91,8 @@ Set-Location backend
 
 ## 验证
 
+本轮的分项结果、500 条真实论文复验、行覆盖率和演示步骤见 [11 号阶段验收记录](docs/p11-acceptance.md)。人工复核正式入口接入后按文末清单补测。下方默认命令仍会运行全部常规用例。
+
 [GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
 
 后端测试会新建随机命名的aasp_test_数据库，测试后删除该测试库，使用本地工程生成的管理凭据。

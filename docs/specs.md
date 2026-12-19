@@ -25,7 +25,7 @@
 
 管理员使用 `GET /api/admin/collection-sources` 查询可用来源，使用 `GET /api/admin/collection-tasks` 按任务编号倒序查询后台任务。列表均返回 `{"items":[]}` 或带数据的 items 数组。详情和四个控制动作见[接口说明](p02-collection-tasks.md)。写请求校验浏览器来源和 CSRF。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。按[任务样例](examples/task.json)返回 task_id、status、processed、total、error_code 五个展示字段，并保留 run_id、source_id、version 和 progress。标识与版本为字符串，processed 为四类计数之和，未知总量返回 null，正常时 error_code 为 null。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
 
-- 待执行 PENDING → RUNNING → SUCCEEDED 或 FAILED。RUNNING 可暂停为 PAUSED，恢复从已提交的检查点继续。可恢复错误通过 RETRYING 重试，间隔 1、2、4、8 分钟，耗尽后 FAILED。停止后为 STOPPED。相同 run_id 重放不得新增重复成果。
+- 待执行 PENDING → RUNNING → SUCCEEDED 或 FAILED。RUNNING 和 RETRYING 均可暂停为 PAUSED。暂停时取消定时重试，保留已用重试次数，恢复后从已提交的检查点继续。可恢复错误通过 RETRYING 重试，间隔 1、2、4、8 分钟，耗尽后 FAILED。停止后为 STOPPED。相同 run_id 重放不得新增重复成果。
 - 统一成果类型 paper、patent、project、award。论文 DOI 去 URL 前缀并小写，专利号移除空格和分隔符，项目批准号生成标准键。获奖缺乏可靠编号时进入候选匹配。原值和清洗值分别保留。
 - 弱标识匹配按原 SPEC 分段。低于 0.75 保持独立，达到 0.75 且低于 0.90 人工复核，达到 0.90 才允许自动合并。高相似标题与超过 80% 的作者冲突强制复核。学者 ORCID 冲突或姓名与机构同时冲突时禁止自动关联。
 - 领域允许一个主领域、多个辅助领域。领域树变更需版本化，拒绝自环和祖先回挂。

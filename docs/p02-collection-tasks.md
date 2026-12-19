@@ -45,7 +45,7 @@ Set-Location backend
 | GET | `/collection-tasks` | 200，`items` 按任务号倒序返回全部后台任务，空列表为 `{"items":[]}` |
 | POST | `/collection-tasks` | 202，创建或重放同一任务 |
 | GET | `/collection-tasks/{task_id}` | 200，完整详情 |
-| POST | `/collection-tasks/{task_id}/pauses` | RUNNING → PAUSED |
+| POST | `/collection-tasks/{task_id}/pauses` | RUNNING 或 RETRYING → PAUSED，清除下次重试时间，保留重试次数和检查点 |
 | POST | `/collection-tasks/{task_id}/resumptions` | PAUSED → PENDING，等待执行器接管 |
 | POST | `/collection-tasks/{task_id}/stops` | PENDING、RUNNING、PAUSED 或 RETRYING → STOPPED，不可再恢复 |
 | POST | `/collection-tasks/{task_id}/retries` | FAILED → PENDING，清零重试次数，保留已提交的进度 |

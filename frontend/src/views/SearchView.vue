@@ -7,7 +7,8 @@ import { accessNames, detailLink, updated } from '../research'
 const route = useRoute()
 const router = useRouter()
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access = ref('')
-const field = ref('')
+// 页面仍为单选。分享链接可含多个主领域，保留其并集直到用户主动换选。
+const field = ref<string | string[]>('')
 const page = ref(1), total = ref(0), items = ref<Achievement[]>([])
 const busy = ref(false), error = ref('')
 const stats = ref<Statistics>()
@@ -20,16 +21,21 @@ onMounted(async () => {
   catch { /* 全库统计不可用时，检索结果仍可独立使用。 */ }
 })
 
-function search(target = 1) {
+function search() {
   const query = {
     q: q.value.trim() || undefined, achievement_type: kind.value || undefined,
     field_id: field.value || undefined,
     year: year.value || undefined, open_access: access.value || undefined,
-    sort: sort.value === 'oldest' ? sort.value : undefined, page: target > 1 ? String(target) : undefined,
+    sort: sort.value === 'oldest' ? sort.value : undefined,
   }
   const to = { name: 'search', query }
   if (router.resolve(to).fullPath === route.fullPath) retry.value++
   else router.push(to)
+}
+
+function paginate(target: number) {
+  // 翻页使用上一次已提交的条件，尚未提交的输入不应改变结果集。
+  router.push({ name: 'search', query: { ...route.query, page: target > 1 ? String(target) : undefined } })
 }
 
 function clearFilters() {
@@ -45,7 +51,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   const param = (key: string) => typeof route.query[key] === 'string' ? route.query[key] : ''
   q.value = param('q').slice(0, 200)
   kind.value = Object.hasOwn(typeNames, param('achievement_type')) ? param('achievement_type') : ''
-  field.value = param('field_id')
+  const ids = route.query.field_id
+  field.value = Array.isArray(ids) ? ids.map(id => id ?? '') : param('field_id')
   access.value = Object.hasOwn(accessNames, param('open_access')) ? param('open_access') : ''
   year.value = param('year')
   sort.value = param('sort') === 'oldest' ? 'oldest' : 'newest'
@@ -55,7 +62,9 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   error.value = ''
   const params = new URLSearchParams({ q: q.value, page: String(page.value), page_size: '10', sort: sort.value })
   if (kind.value) params.set('achievement_type', kind.value)
-  if (field.value) params.set('field_id', field.value)
+  if (Array.isArray(field.value)) {
+    for (const id of field.value) params.append('field_id', id)
+  } else if (field.value) params.set('field_id', field.value)
   if (year.value) params.set('year', year.value)
   if (access.value) params.set('open_access', access.value)
   try {
@@ -89,7 +98,10 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
         </select>
         <select v-model="field" class="field-select" aria-label="领域" @change="search()">
           <option value="">全部领域</option>
-          <option v-if="field && !fields.some(option => option.key === field)" :value="field">
+          <option v-if="Array.isArray(field)" :value="field">
+            {{ field.map(id => fields.find(option => option.key === id)?.label ?? ('领域 ' + id)).join('、') }}
+          </option>
+          <option v-else-if="field && !fields.some(option => option.key === field)" :value="field">
             领域 {{ field }}
           </option>
           <option v-for="option in fields" :key="option.key" :value="option.key">{{ option.label }}</option>
@@ -126,9 +138,9 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
           <div v-if="!items.length" class="empty">暂无匹配成果。可以尝试更换关键词或放宽筛选条件。</div>
         </template>
         <div class="pagination">
-          <button :disabled="page===1 || busy || !!error" @click="search(page-1)">上一页</button>
+          <button :disabled="page===1 || busy || !!error" @click="paginate(page-1)">上一页</button>
           <span>第 {{ page }} 页</span>
-          <button :disabled="page*10>=total || page>=10000 || busy || !!error" @click="search(page+1)">下一页</button>
+          <button :disabled="page*10>=total || page>=10000 || busy || !!error" @click="paginate(page+1)">下一页</button>
         </div>
       </section>
       <aside class="provenance">

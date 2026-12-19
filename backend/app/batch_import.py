@@ -15,7 +15,7 @@ from sqlalchemy.exc import DataError, SQLAlchemyError
 
 from . import collect
 from .db import engine, tables
-from .quality import valid_id
+from .quality import decode_record, valid_id
 
 OUTCOMES = ('published', 'unchanged', 'review_required', 'failed')
 NonemptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -30,6 +30,7 @@ class Manifest(BaseModel):
     license_basis: NonemptyText
     synthetic: StrictBool
     file: str
+    sha256: str | None = None
 
     @field_validator('source')
     @classmethod
@@ -57,13 +58,9 @@ class BatchInputError(ValueError):
     """批次约定未通过校验，未开始入库。"""
 
 
-def reject_constant(_value):
-    raise ValueError('JSON 不支持非有限数字')
-
-
 def parse_line(line, number, manifest):
     try:
-        work = json.loads(line.decode('utf-8'), parse_constant=reject_constant)
+        work = decode_record(line)
     except (ValueError, RecursionError):
         return 'INVALID_JSON'
     if not isinstance(work, dict):
@@ -90,11 +87,16 @@ def read_batch(path):
     rows = []
     with path.with_name(manifest.file).open('rb') as records:
         for number, line in enumerate(records, 1):
+            if number == 1 and line.startswith(b'\xef\xbb\xbf'):
+                raise BatchInputError('请使用无 BOM 的 UTF-8 文件')
             digest.update(line)
             rows.append(parse_line(line, number, manifest))
     if len(rows) != manifest.count:
         raise BatchInputError(f'清单声明 {manifest.count} 行，JSONL 实际有 {len(rows)} 行')
-    return manifest, digest.hexdigest(), rows
+    checksum = digest.hexdigest()
+    if 'sha256' in manifest.model_fields_set and manifest.sha256 != checksum:
+        raise BatchInputError('文件 SHA-256 与清单不一致')
+    return manifest, checksum, rows
 
 
 def previous_rows(db, task, source_id, manifest, digest):
@@ -174,7 +176,7 @@ def store_batch(db, t, manifest, digest, rows):
         raise BatchInputError('来源已停用或许可未批准')
 
     task = t['ingestion_task']
-    parameters = {**manifest.model_dump(), 'kind': 'offline_batch', 'file_sha256': digest}
+    parameters = {**manifest.model_dump(exclude_none=True), 'kind': 'offline_batch', 'file_sha256': digest}
     previous = previous_rows(db, task, source_id, manifest, digest)
     run_id = str(uuid.uuid4())
     started_at = collect.now()
