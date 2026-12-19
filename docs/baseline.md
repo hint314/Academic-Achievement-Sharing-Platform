@@ -29,6 +29,7 @@
 | GET /statistics/achievements | GET /statistics | 现行仅全库概览，筛选统计见 SPEC |
 | GET /admin/collection-sources、GET/POST /admin/collection-tasks、GET /admin/collection-tasks/{taskId} | 已接入，参数为 {task_id} | 管理员读来源、列表和进度，创建返回 202 |
 | POST /admin/collection-tasks/{taskId}/stops、/retries、/resumptions | 已接入，参数为 {task_id} | 另支持 /pauses，四个动作均校验版本与命令键 |
+| 成果去重与来源复核 | GET /admin/reviews、GET /admin/reviews/{review_id}、POST /admin/reviews/{review_id}/actions | [管理员复核](p06-reviews.md)，写入校验 CSRF、命令键和版本 |
 | GET /admin/statistics/portal-claims、/claim-reviews、/data-quality | 规划沿用三条管理员统计路径 | 受控数据仅输出聚合，暂未开放 |
 
 现行补充接口包括健康检查、注册登录、会话、本人门户列表、受控预览与编辑、管理员账号。详见[账号](authentication.md)和[认领](claims.md)。页面路由与 API 路由分开维护。
@@ -41,7 +42,7 @@
 | source_registry、collection_task | data_source、ingestion_task | 数据源、任务、原始记录、修订分开，迁移 102_01 增加 collection_job 和 collection_command，支持检查点恢复 |
 | portal、portal_grant | scholar_portal、portal_authorization | 角色与具体资源授权分别检查 |
 | publication_release、publication_item、publication_pointer、publication_block | 当前由 main.public_condition 实时判断 | 当前无等价快照，禁止向前端承诺跨请求固定版本 |
-| work_item、api_idempotency | etl_record_result、claim_application、claim_command 等分担 | 待复核与认领命令分别处理，不能假设已有通用队列 |
+| work_item、api_idempotency | etl_record_result、review_command、claim_application、claim_command 等分担 | 待复核与认领命令分别处理，不能假设已有通用队列 |
 
 数据库沿用第一小组 A-1.2 和 002～004 增量迁移。合并稿 schema.sql 仅供设计对照，禁止与迁移链混用。四天期间使用 101～111 成员号段并附两位个人序号（如 104_01），在任务中登记改表范围与迁移编号，合并前检查重号、旧数据兼容和迁移重放。已应用脚本有校验和。
 

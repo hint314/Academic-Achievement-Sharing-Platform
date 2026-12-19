@@ -77,6 +77,19 @@ Set-Location backend
 
 按 Ctrl+C 结束执行器，再关闭本地服务。执行器离线时新任务保持待执行，重启后可领取就绪任务。
 
+## 管理员人工复核
+
+启动后在 `/docs` 查看 [复核接口](docs/p06-reviews.md)。管理员可用 `GET /api/admin/reviews` 分页查询候选重复和来源变更，读取详情后按版本批准或驳回。写入需要同源会话、客户端标识和 CSRF 令牌。项目迁移器会应用 `106_01_review_commands.sql`。复核使用同步请求，无需启动采集执行器。
+
+从仓库根目录检查正式契约和隔离数据库中的审批流程。
+
+```powershell
+.venv/Scripts/python.exe -X utf8 backend/contract.py
+Push-Location backend
+../.venv/Scripts/python.exe -X utf8 -m pytest tests/test_reviews.py tests/test_integration.py -q
+Pop-Location
+```
+
 ## 导入首条真实样本
 
 从backend目录执行。命令使用OpenAlex单作品公开API，来源和许可记录见docs/data-sources.md。采集器支持AASP_HTTP_PROXY，Windows下也读取当前系统代理。
@@ -91,7 +104,7 @@ Set-Location backend
 
 ## 验证
 
-本轮的分项结果、500 条真实论文复验、行覆盖率和演示步骤见 [11 号阶段验收记录](docs/p11-acceptance.md)。人工复核正式入口接入后按文末清单补测。下方默认命令仍会运行全部常规用例。
+本轮的分项结果、500 条真实论文复验、行覆盖率和演示步骤见 [11 号阶段验收记录](docs/p11-acceptance.md)。成果复核 API 已接入默认应用。前端导航接入后，按该记录文末清单补测真实页面。下方默认命令仍会运行全部常规用例。
 
 [GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
 

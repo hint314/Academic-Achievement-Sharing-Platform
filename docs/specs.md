@@ -5,7 +5,7 @@
 | 需求 | 主入口 | 已有验证 | 剩余工作 |
 |---|---|---|---|
 | FR-01～05 采集 | [任务接口](../backend/app/collection_tasks.py)、[执行器](../backend/app/collection_executor.py)、CLI | [任务回归](../backend/tests/test_collection_tasks.py)覆盖权限、重放与恢复 | 增量调度 |
-| FR-06～15 清洗和消歧 | collect.import_record、save_authors | 公开链路覆盖变化、隔离、来源撤销 | 四类来源、候选匹配、复核合并 |
+| FR-06～15 清洗和消歧 | collect.import_record、save_authors | [复核测试](../backend/tests/test_reviews.py)覆盖 DOI 重复、来源变更、权限和审计回滚 | 四类来源、复杂模糊匹配 |
 | FR-16～18 领域 | collect.field_for_work、research_field | 公开链路含分类夹具 | 领域树维护、版本和防环 |
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
@@ -22,6 +22,8 @@
 离线论文批次使用[清单与 JSONL](p04-batch-import.md)导入，四类计数为 `published`、`unchanged`、`review_required`、`failed`。对账按批次和原始行号定位，待复核行提供来源修订与 ETL 结果编号。模拟批次进入隔离测试库。
 
 批量导入、在线采集及后台任务在 `collect.import_record` 共用[论文清洗规则](p05-quality.md)。保留原始证据，规范标题统一全半角、空白和 HTML 处理。非法日期、显式无效来源链接及敏感字段均阻止直接发布，入库计入 `review_required`。来源变更含此类问题时禁止批准。相同内容重放沿用历史处理结论。
+
+成果复核（FR-10～15、34～36）已接入[默认应用](p06-reviews.md)。管理员从 `GET /api/admin/reviews` 查询队列，用 `GET /api/admin/reviews/{review_id}` 核对当前成果、提案和审批限制。提交 `POST /api/admin/reviews/{review_id}/actions` 时携带命令键、预期版本、决定和理由。批准 DOI 重复仅追加来源，批准来源修订须保留人工保护字段，驳回保留原公开版本。命令重放返回原回执，版本过期或同键不同内容返回 409。审计写入失败时事务整体回滚。
 
 管理员使用 `GET /api/admin/collection-sources` 查询可用来源，使用 `GET /api/admin/collection-tasks` 按任务编号倒序查询后台任务。列表均返回 `{"items":[]}` 或带数据的 items 数组。详情和四个控制动作见[接口说明](p02-collection-tasks.md)。写请求校验浏览器来源和 CSRF。创建请求携带 source_id、request_key 和 parameters，成功返回 202 与任务详情。按[任务样例](examples/task.json)返回 task_id、status、processed、total、error_code 五个展示字段，并保留 run_id、source_id、version 和 progress。标识与版本为字符串，processed 为四类计数之和，未知总量返回 null，正常时 error_code 为 null。progress 分列 published、review_required、unchanged、failed 四个非负计数。动作携带 command_key、expected_version，非法迁移返回 409。普通用户访问返回 403。
 

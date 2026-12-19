@@ -9,7 +9,7 @@
 
 ## 分支与文件
 
-本地分支为 `feat/p06-dedup-review`，基于 2026-12-16 的 `main` 提交 `f9321b4`。本次只增加六号独立文件，没有修改 `main.py`、`contracts.py`、OpenAPI 快照、前端总路由/导航、`api.ts` 或公共样式。
+6 号在 `feat/p06-dedup-review` 交付独立模块，1 号在 `feat/p01-review-integration` 完成后端接入。
 
 - `backend/migrations/106_01_review_commands.sql`：保存复核命令的幂等回执。
 - `backend/app/reviews.py`：独立管理员 `APIRouter`、查询、权限、决定、版本与审计。
@@ -18,18 +18,11 @@
 - `frontend/src/views/ReviewQueueView.vue`：独立管理员复核队列与决定页面。
 - `frontend/tests/reviews.spec.ts`：拦截 API 的 Edge 浏览器交互测试。
 
-## 1 号接入
+## 默认应用与接口契约
 
-在迁移评审后应用 `106_01_review_commands.sql`，并把模块路由交给现有独立应用构建器：
+项目迁移器应用 `106_01_review_commands.sql`。默认入口 `app.main:app` 和 `create_app()` 均已注册复核路由，测试直接使用默认应用。重复传入 `reviews.router` 会触发路由冲突检查。
 
-```python
-from .reviews import router as reviews_router
-from fastapi import APIRouter
-
-app = create_app(reviews_router)
-```
-
-路由自带 `/api/admin` 前缀、浏览器写保护和 `ADMIN` 权限检查。接入后由 1 号核对冲突路由、生成并评审契约快照；不要在六号分支手改 `docs/openapi.json`。
+[OpenAPI 快照](openapi.json)包含以下三个操作。所有请求需要管理员会话，匿名返回 401，普通账号返回 403。写请求还需要 `X-AASP-Client: web` 和当前会话的 `X-CSRF-Token`。复核说明去除首尾空白后须为 4–1000 个字符。
 
 | 方法与路径 | 用途 | 主要限制 |
 | --- | --- | --- |
@@ -92,4 +85,4 @@ npm.cmd run test:e2e -- tests/reviews.spec.ts
 Pop-Location
 ```
 
-交付时实际结果记录在 `开发日志/p06-待补.md`。真实第三、四数据与 1、7、8、9、11 号的合并后联调尚未发生，不能把模拟客户端测试写成全链路验收。
+后端测试使用默认应用与临时 MySQL 库。浏览器用例仍会模拟复核接口，9 号接入管理菜单后由 11 号按[补测清单](p11-acceptance.md#人工复核接入后补测)验证真实页面。
