@@ -9,5 +9,5 @@
 - 涉及文件：查询模块、独立搜索页、两个模块测试文件；`main.py` 仅委托既有路径，SPEC 与 OpenAPI 同步。详情页、公共 API、导航及迁移未修改。
 - 影响与接入：首页继续可用，领域选项复用公开统计。共享入口变更是用户要求完成并合入 main 所需的最小接入；1 号可检查后端委托，9 号可直接复用 SearchView。
 - 验证结果：前端 `npm run build`（类型检查与生产构建）通过；`python backend/contract.py` 通过（27 路径、30 操作）；`git diff --check` 通过。完整后端 `python -m pytest tests -q --tb=short --basetemp=C:/aasp-codex-p07-test/pytest --maxfail=3` 为 115 passed、10 subtests passed。新增 8 项检索接口测试覆盖组合与领域并集、空结果、参数校验、排序、作者去重、通配符及隐藏规则。
-- 浏览器验证：`VITE_COLLECTION_TASKS=true python scripts/test-browser.py` 启动 33 项用例，全部在 Edge 启动阶段遇到 `TransactNamedPipe` / 浏览器关闭，未执行页面断言。短临时路径复查仍复现，不能计为页面测试通过。Chromium 替代运行正在核验。
-- 后续与交接：浏览器结果核验后更新本条。无最终规模性能测试，也未使用外部真实数据验收。合并前按协作规范取得其他组员审阅，或由用户明确指示本次例外。
+- 浏览器验证：原 Edge 在启动阶段遇到 `TransactNamedPipe` / 浏览器关闭，短临时路径仍复现。改用 Playwright 官方 Chromium Headless Shell 159 后，隔离数据库的完整 33 项浏览器用例全部通过（含账号、认领、公开链路及本模块 4 项）。本地临时更换浏览器并以进程句柄清理子进程，测试数据与断言未修改；执行完恢复仓库 Edge 配置。桌面 1366px / 手机 390px 截图已检查，并收窄长领域选项的控件宽度。
+- 后续与交接：真实外部数据、最终规模性能和 Edge 实机补测未完成。已创建 PR #14。其他组员审阅未安排，本次依据用户明确要求推送分支并合并 main，在检查通过后通过 PR 合并。

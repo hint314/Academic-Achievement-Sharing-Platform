@@ -147,6 +147,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 
 <style scoped>
 .field-select {
-  max-width: 100%;
+  width: min(16rem, 100%);
+  min-width: 0;
 }
 </style>
