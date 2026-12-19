@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 
 from app import auth, batch_import, collect, db
 from app import reviews
-from app.main import create_app
+from app.main import app
 from factories import WEB, csrf, create_account, login, name
 
 pytestmark = pytest.mark.usefixtures('isolated_mysql_module')
@@ -21,11 +21,6 @@ EXAMPLES = Path(__file__).resolve().parents[2] / 'docs' / 'examples'
 def raw_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
     return tmp_path
-
-
-@pytest.fixture(scope='module')
-def review_app():
-    return create_app(reviews.router)
 
 
 @pytest.fixture(scope='module')
@@ -101,31 +96,44 @@ def create_source_change(tmp_path, changed_title='来源后来修改的标题'):
     return original, first, changed
 
 
-def test_only_review_admins_can_access_supported_queue(tmp_path, review_app, review_admin):
+def test_published_review_contract():
+    paths = app.openapi()['paths']
+    queue = '/api/admin/reviews'
+    detail = queue + '/{review_id}'
+    decision = paths[detail + '/actions']['post']
+    for operation in (paths[queue]['get'], paths[detail]['get'], decision):
+        assert operation['x-access'] == '管理员'
+        assert {'401', '403'} <= operation['responses'].keys()
+    assert {'404', '409', '422'} <= decision['responses'].keys()
+    headers = {p['name'] for p in decision['parameters'] if p['in'] == 'header' and p['required']}
+    assert {'X-CSRF-Token', 'X-AASP-Client'} <= headers
+
+
+def test_only_review_admins_can_access_supported_queue(tmp_path, review_admin):
     unsupported = sample_work(primary_topic=None)
     row = import_one(tmp_path, unsupported)
     assert row['issues'] == ['CLASSIFICATION_REQUIRED']
     review_id = int(row['etl_result_id'])
 
-    with TestClient(review_app, headers=WEB) as anonymous:
+    with TestClient(app, headers=WEB) as anonymous:
         assert anonymous.get('/api/admin/reviews').status_code == 401
     ordinary = create_account()
-    with logged_client(review_app, ordinary) as user:
+    with logged_client(app, ordinary) as user:
         assert user.get('/api/admin/reviews').status_code == 403
         assert user.get(f'/api/admin/reviews/{review_id}').status_code == 403
         assert action(user, review_id).status_code == 403
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         assert admin.get('/api/admin/reviews').status_code == 200
         assert admin.get(f'/api/admin/reviews/{review_id}').status_code == 404
         assert admin.get('/api/admin/reviews').json()['items'] == []
 
 
 def test_candidate_duplicate_approval_adds_source_without_overwriting_canonical(
-    tmp_path, review_app, review_admin,
+    tmp_path, review_admin,
 ):
     doi, first, candidate = create_duplicate(tmp_path)
     review_id = int(candidate['etl_result_id'])
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         listing = admin.get('/api/admin/reviews?status=REVIEW_REQUIRED&kind=CANDIDATE_DUPLICATE')
         assert listing.status_code == 200
         assert any(item['id'] == str(review_id) for item in listing.json()['items'])
@@ -135,6 +143,10 @@ def test_candidate_duplicate_approval_adds_source_without_overwriting_canonical(
         assert detail['proposed']['title'] == '另一来源的同一论文'
         assert detail['approvable'] is True
 
+        before = admin.get('/api/statistics').json()['total']
+        token = admin.headers.pop('X-CSRF-Token')
+        assert action(admin, review_id).status_code == 403
+        admin.headers['X-CSRF-Token'] = token
         command_key = 'review-candidate-approve-001'
         response = action(admin, review_id, key=command_key)
         assert response.status_code == 200, response.text
@@ -168,10 +180,11 @@ def test_candidate_duplicate_approval_adds_source_without_overwriting_canonical(
 
         public = admin.get(f"/api/achievements/{canonical.id}")
         assert public.status_code == 200
+        assert admin.get('/api/statistics').json()['total'] == before
         assert {item['name'] for item in public.json()['sources']} == {'OpenAlex', 'DBLP'}
 
 
-def test_same_title_with_different_stable_records_is_not_merged(tmp_path, review_app, review_admin):
+def test_same_title_with_different_stable_records_is_not_merged(tmp_path, review_admin):
     title = '同名但不误合并-' + uuid.uuid4().hex
     left = import_one(tmp_path / 'left', sample_work(title=title))
     right = import_one(tmp_path / 'right', sample_work(title=title))
@@ -186,17 +199,17 @@ def test_same_title_with_different_stable_records_is_not_merged(tmp_path, review
                 int(left['etl_result_id']), int(right['etl_result_id'])
             ]), t['etl_record_result'].c.status == 'REVIEW_REQUIRED'
         )) == 0
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         items = admin.get('/api/admin/reviews?page_size=100').json()['items']
         assert not {str(left['etl_result_id']), str(right['etl_result_id'])} & {
             item['id'] for item in items
         }
 
 
-def test_source_change_rejection_preserves_old_version(tmp_path, review_app, review_admin):
+def test_source_change_rejection_preserves_old_version(tmp_path, review_admin):
     original, first, changed = create_source_change(tmp_path)
     review_id = int(changed['etl_result_id'])
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         detail = admin.get(f'/api/admin/reviews/{review_id}').json()
         assert detail['kind'] == 'SOURCE_CHANGE'
         assert detail['current']['title'] == original['title']
@@ -222,7 +235,7 @@ def test_source_change_rejection_preserves_old_version(tmp_path, review_app, rev
 
 
 def test_source_change_approval_versions_changes_and_respects_manual_protection(
-    tmp_path, review_app, review_admin,
+    tmp_path, review_admin,
 ):
     original = sample_work(title='受保护的原题名', publication_year=2024)
     first = import_one(tmp_path / 'original', original)
@@ -238,7 +251,7 @@ def test_source_change_approval_versions_changes_and_respects_manual_protection(
         connection.execute(update(t['achievement']).where(
             t['achievement'].c.id == achievement_id
         ).values(manual_protections={'title': True}))
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         response = action(admin, review_id)
         assert response.status_code == 200, response.text
         assert response.json()['status'] == 'PASSED'
@@ -261,13 +274,13 @@ def test_source_change_approval_versions_changes_and_respects_manual_protection(
         assert public['title'] == '受保护的原题名' and public['year'] == 2026
 
 
-def test_stale_revision_cannot_replace_newer_source_data(tmp_path, review_app, review_admin):
+def test_stale_revision_cannot_replace_newer_source_data(tmp_path, review_admin):
     first_work = sample_work(title='第一版')
     import_one(tmp_path / 'first', first_work)
     older = import_one(tmp_path / 'older', {**first_work, 'title': '较早的待复核版本'})
     newer = import_one(tmp_path / 'newer', {**first_work, 'title': '最新的待复核版本'})
     old_id, new_id = int(older['etl_result_id']), int(newer['etl_result_id'])
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         detail = admin.get(f'/api/admin/reviews/{old_id}').json()
         assert detail['approvable'] is False
         assert 'REVIEW_STALE' in detail['blocking_reasons']
@@ -282,7 +295,7 @@ def test_stale_revision_cannot_replace_newer_source_data(tmp_path, review_app, r
             )).one().title == '最新的待复核版本'
 
 
-def test_revoked_source_can_be_rejected_but_not_approved(tmp_path, review_app, review_admin):
+def test_revoked_source_can_be_rejected_but_not_approved(tmp_path, review_admin):
     _, _, changed = create_source_change(tmp_path)
     review_id = int(changed['etl_result_id'])
     t = db.tables()
@@ -291,7 +304,7 @@ def test_revoked_source_can_be_rejected_but_not_approved(tmp_path, review_app, r
             t['data_source'].c.name == 'OpenAlex'
         ).values(license_status='DENIED'))
     try:
-        with logged_client(review_app, review_admin) as admin:
+        with logged_client(app, review_admin) as admin:
             detail = admin.get(f'/api/admin/reviews/{review_id}').json()
             assert 'SOURCE_NOT_APPROVED' in detail['blocking_reasons']
             assert action(admin, review_id).status_code == 409
@@ -303,14 +316,14 @@ def test_revoked_source_can_be_rejected_but_not_approved(tmp_path, review_app, r
             ).values(license_status='APPROVED'))
 
 
-def test_invalid_changed_fields_can_only_be_rejected(tmp_path, review_app, review_admin):
+def test_invalid_changed_fields_can_only_be_rejected(tmp_path, review_admin):
     cases = {
         'YEAR_INVALID': {'publication_year': 1800},
         'DATE_INVALID': {'publication_date': '2025-02-29'},
         'URL_INVALID': {'source_url': 'http://example.invalid'},
         'SENSITIVE_FIELD': {'extra': {'email': 'synthetic@example.invalid'}},
     }
-    with logged_client(review_app, review_admin) as admin:
+    with logged_client(app, review_admin) as admin:
         for issue, changes in cases.items():
             original = sample_work()
             import_one(tmp_path / issue / 'original', original)
@@ -325,19 +338,19 @@ def test_invalid_changed_fields_can_only_be_rejected(tmp_path, review_app, revie
 
 
 def test_identical_approval_replays_once_and_audit_failure_rolls_back(
-    tmp_path, review_app, review_admin, monkeypatch,
+    tmp_path, review_admin, monkeypatch,
 ):
     _, first, changed = create_source_change(tmp_path, '并发重放后的新标题')
     review_id = int(changed['etl_result_id'])
     key = 'review-concurrent-001'
 
-    with logged_client(review_app, review_admin) as primary:
+    with logged_client(app, review_admin) as primary:
         token = primary.cookies.get(auth.COOKIE)
         csrf_value = primary.headers['X-CSRF-Token']
 
         def approve_once():
             with TestClient(
-                review_app, headers={**WEB, 'X-CSRF-Token': csrf_value},
+                app, headers={**WEB, 'X-CSRF-Token': csrf_value},
                 cookies={auth.COOKIE: token}, client=(name(), 50000),
             ) as client:
                 return action(client, review_id, key=key).status_code
