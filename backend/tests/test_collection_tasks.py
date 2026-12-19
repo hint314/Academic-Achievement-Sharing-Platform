@@ -183,6 +183,41 @@ def test_dblp_restrictions(admin, payload, monkeypatch, message, error):
     assert not worker.claim()
 
 
+def test_pause_during_retry_keeps_checkpoint_and_budget(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    offsets = []
+
+    def pages(source, params, offset):
+        offsets.append(offset)
+        if len(offsets) in (2, 3):
+            raise TimeoutError
+        return [sample(70 + offset)], offset == 1
+
+    monkeypatch.setattr(worker, 'fetch_page', pages)
+    task = create(admin, payload)
+    assert worker.run_once()
+    waiting = detail(admin, task)
+    assert waiting['status'] == 'RETRYING' and waiting['processed'] == 1
+    paused = control(admin, waiting, 'pauses')
+    assert paused['status'] == 'PAUSED'
+    t = db.tables()['ingestion_task']
+    with db.engine().connect() as conn:
+        row = conn.execute(select(t).where(t.c.id == int(task['task_id']))).one()
+        assert row.next_retry_at is None and row.retry_count == 1
+    clock += timedelta(minutes=2)
+    assert not worker.claim()
+    assert control(admin, paused, 'resumptions')['run_id'] == task['run_id']
+    assert worker.run_once()
+    clock += timedelta(minutes=1)
+    assert not worker.claim()
+    clock += timedelta(minutes=1)
+    assert worker.run_once()
+    done = detail(admin, task)
+    assert offsets == [0, 1, 1, 1]
+    assert done['status'] == 'SUCCEEDED' and done['progress']['published'] == 2
+
+
 def test_stop_while_waiting_for_retry(admin, payload, monkeypatch):
     def timeout(*args):
         raise TimeoutError
@@ -330,6 +365,18 @@ def test_row_rollback_and_counts(admin, payload, monkeypatch):
     raw = db.tables()['source_record']
     with db.engine().connect() as conn:
         assert conn.scalar(select(func.count()).select_from(raw).where(raw.c.external_id == sample(10)['id'])) == 0
+
+
+def test_malformed_nested_record_does_not_block_next_row(admin, payload, monkeypatch):
+    rows = [dict(sample(81), authorships=[None]), dict(sample(82), open_access={'is_oa': []}),
+            dict(sample(83), primary_location={'source': 'invalid'}), sample(84)]
+    monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: rows)
+    task = create(admin, payload)
+    assert worker.run_once()
+    result = detail(admin, task)
+    assert result['status'] == 'SUCCEEDED' and result['error_code'] == 'RECORD_INVALID'
+    assert result['progress'] == dict(published=1, unchanged=0, review_required=0, failed=3)
+    assert result['processed'] == result['total'] == 4
 
 
 def test_online_task_applies_paper_quality_rules(admin, payload, monkeypatch):

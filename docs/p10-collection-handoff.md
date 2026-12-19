@@ -28,7 +28,7 @@
 | GET | `/api/admin/collection-tasks` | 任务列表，空列表返回 `{"items":[]}` |
 | POST | `/api/admin/collection-tasks` | 受理返回 202 和任务对象 |
 | GET | `/api/admin/collection-tasks/{task_id}` | 返回最新任务详情，含版本和进度 |
-| POST | `/api/admin/collection-tasks/{task_id}/pauses` | 仅运行中可暂停 |
+| POST | `/api/admin/collection-tasks/{task_id}/pauses` | 运行中或等待重试时可暂停 |
 | POST | `/api/admin/collection-tasks/{task_id}/resumptions` | 仅已暂停可恢复，从已提交检查点继续 |
 | POST | `/api/admin/collection-tasks/{task_id}/stops` | 待执行、运行中、已暂停、重试中可停止，前端二次确认 |
 | POST | `/api/admin/collection-tasks/{task_id}/retries` | 仅失败可手动重试 |

@@ -53,7 +53,7 @@
 | total | 非负整数或 null。未知时显示“已处理 N 条”，为 0 时显示空批次，均不计算百分比 |
 | error_code | 字符串或 null，失败显示可操作提示，保留任务编号供排查 |
 
-完整详情还含 run_id、source_id、version 和 progress。页面先用五字段展示，执行动作前读取最新 version。对任务路径追加 `/pauses`、`/resumptions`、`/stops`、`/retries` 后 POST，携带 command_key 和 expected_version。仅运行中可暂停，仅已暂停可恢复，仅失败可手动重试，终态隐藏停止按钮。409 后重查详情，403 禁止操作。服务端也要校验管理员身份。
+完整详情还含 run_id、source_id、version 和 progress。页面先用五字段展示，执行动作前读取最新 version。对任务路径追加 `/pauses`、`/resumptions`、`/stops`、`/retries` 后 POST，携带 command_key 和 expected_version。运行中或等待重试时可暂停，仅已暂停可恢复，仅失败可手动重试，终态隐藏停止按钮。409 后重查详情，403 禁止操作。服务端也要校验管理员身份。
 
 ## 四天验收
 

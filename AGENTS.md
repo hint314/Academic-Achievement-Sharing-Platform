@@ -25,7 +25,7 @@
 
 - Vue 3 + TypeScript 通过 `frontend/src/api.ts` 请求 `/api`。FastAPI 入口 `backend/app/main.py`。公开成果复用 `public_condition`，身份与认领复用 `auth.py`、`claims.py`。
 - 采集由 `backend/app/collect.py` 写入 MySQL 8。四天内新增迁移按成员分段（如 104_01_import.sql），跨模块依赖先协调，保留历史脚本。测试用隔离库，凭据用环境变量，日志与截图脱敏。
-- 批量导入和在线采集经 `collect.import_record` 共用 `quality.clean_record`。原始证据按原件计算摘要，规范值取清洗副本。变更清洗规则时同时验证[批次对账](docs/p05-quality.md)、在线任务和来源变更复核。
+- 质量检查和批量导入共用 `quality.decode_record` 解码 JSONL。批量导入和在线采集经 `collect.import_record` 共用 `quality.validate_metadata` 和 `quality.clean_record`。原始证据按原件计算摘要，规范值取清洗副本。变更清洗规则时同时验证[批次对账](docs/p05-quality.md)、在线任务和来源变更复核。
 - 规划接口不能直接调用。契约冲突时列出路径、字段、双方依据与受影响调用方，暂停冲突部分。评审确认后同步前后端、SPEC、契约与测试。用 `backend/contract.py --write` 生成快照，禁止手改 JSON。
 
 ## 交付

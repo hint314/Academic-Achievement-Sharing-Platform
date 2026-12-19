@@ -143,6 +143,34 @@ def classification(work, source):
     return {'version': 'openalex-import-v1', 'primary': codes[-1], 'path': codes}
 
 
+def validate_metadata(work):
+    """按行检查元数据类型，避免异常的标题、作者、机构或来源字段中断整页采集。"""
+    def check(obj, key, expected):
+        value = obj.get(key)
+        if value is not None and not isinstance(value, expected):
+            raise ValueError(f'论文元数据字段类型错误：{key}')
+        return value
+
+    def objects(obj, key):
+        items = check(obj, key, list) or []
+        if any(not isinstance(item, dict) for item in items):
+            raise ValueError(f'论文元数据列表包含非对象：{key}')
+        return items
+
+    check(work, 'title', str)
+    location = check(work, 'primary_location', dict) or {}
+    check(check(location, 'source', dict) or {}, 'display_name', str)
+    check(check(work, 'open_access', dict) or {}, 'is_oa', bool)
+    for entry in objects(work, 'authorships'):
+        author = check(entry, 'author', dict) or {}
+        check(author, 'id', str)
+        check(author, 'display_name', str)
+        check(entry, 'is_corresponding', bool)
+        for institution in objects(entry, 'institutions'):
+            for key in ('id', 'display_name', 'country_code', 'type'):
+                check(institution, key, str)
+
+
 def clean_record(work, source, reference_year):
     """返回清洗副本和本行结论。问题码去重，状态取最严重的一项。"""
     issues = set()
@@ -223,12 +251,17 @@ def invalid_number(_):
     raise ValueError('JSON 数字非法')
 
 
+def decode_record(raw):
+    """清洗与入库使用同一 JSONL 解码规则，避免溢出数字或孤立代理字符进入原始证据。"""
+    work = json.loads(raw.decode('utf-8'), parse_constant=invalid_number)
+    json.dumps(work, ensure_ascii=False, allow_nan=False).encode('utf-8')
+    return work
+
+
 def process_line(raw, manifest, number, year):
     source = manifest['source']
     try:
-        work = json.loads(raw.decode('utf-8'), parse_constant=invalid_number)
-        # 拦截转义的孤立代理字符和溢出为无穷大的 JSON 数字。
-        json.dumps(work, ensure_ascii=False, allow_nan=False).encode()
+        work = decode_record(raw)
     except (ValueError, RecursionError):
         error = 'INVALID_JSON'
     else:
@@ -241,6 +274,12 @@ def process_line(raw, manifest, number, year):
                 for other, prefix in PREFIX.items() if other != source
             ):
                 raise ValueError(f'第 {number} 行来源与清单不一致')
+            if valid_id(identity, source):
+                try:
+                    validate_metadata(work)
+                except ValueError:
+                    return None, {'external_id': identity, 'status': 'REJECTED',
+                                  'issues': ['RECORD_INVALID'], 'changed_fields': []}
             try:
                 return clean_record(work, source, year)
             except RecursionError:

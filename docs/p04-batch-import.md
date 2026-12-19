@@ -9,6 +9,7 @@ FR-05～10。接收 3 号的论文数据，使用现有 `collect.import_record` 
 - 每批来自 OpenAlex 或 DBLP 的一个来源，成果类型为 `paper`。DBLP 使用现有适配器的字段格式，并可通过 `_raw_record` 保留原始证据。
 - [清单](examples/manifest.json)包含 `batch_id`、`source`、`achievement_type`、`acquired_at`、`count`、`license_basis`、`synthetic` 和同目录的 JSONL 文件名 `file`。获取时间使用带时区的 ISO 8601 时间。导入沿用数据库里的来源启用和许可状态。
 - [JSONL](examples/records.jsonl)使用无 BOM 的 UTF-8 编码，每行一个对象，`id` 为稳定来源链接。`count` 是物理行数，包含重复项和坏行。模拟批次的记录都标记 `synthetic: true`，并使用 `aasp_test_` 开头的隔离库。真实批次和模拟批次分别存放。
+- 入库前按原始文件字节计算 SHA-256。清单可省略 `sha256`，提供时必须与计算结果的小写十六进制字符串一致。摘要为空、不符或 JSONL 带 BOM 时拒绝整批，不创建任务。
 - 收到 3 号的归档后，按[采集交接说明](collection-03.md#接收文件)先复验，再按 `index.json` 中的顺序导入各批次。
 
 ## 导入并保存报告

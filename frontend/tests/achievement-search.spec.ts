@@ -87,6 +87,37 @@ test('领域统计不可用时保留链接筛选，失败可重试并清空条�
   await expect(page.getByLabel('检索关键词')).toHaveValue('测试')
 })
 
+test('多领域链接刷新和翻页保留并集，主动换选后只查新领域', async ({ page }) => {
+  const queries: URLSearchParams[] = []
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
+  await page.route('**/api/statistics', route => route.fulfill({ json: {
+    total: 12, by_type: { paper: 12 }, by_year: [], by_field: [
+      { key: '12', label: '计算机科学', count: 8 }, { key: '24', label: '数学', count: 4 },
+    ],
+  } }))
+  await page.route('**/api/achievements?*', route => {
+    queries.push(new URL(route.request().url()).searchParams)
+    return route.fulfill({ json: { total: 12, items: [] } })
+  })
+  await page.goto('/?q=已提交&field_id=12&field_id=24')
+  await expect(page.getByRole('heading', { name: '检索结果 12 项' })).toBeVisible()
+  await expect(page.getByLabel('领域', { exact: true }).locator('option:checked')).toHaveText('计算机科学、数学')
+  await page.getByLabel('检索关键词').fill('尚未提交')
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(page.getByText('第 2 页')).toBeVisible()
+  await expect(page.getByRole('button', { name: '上一页' })).toBeEnabled()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '上一页' })).toBeEnabled()
+  expect(queries.map(q => q.get('page'))).toEqual(['1', '2', '2'])
+  for (const params of queries) {
+    expect(params.getAll('field_id')).toEqual(['12', '24'])
+    expect(params.get('q')).toBe('已提交')
+  }
+  await page.getByLabel('领域', { exact: true }).selectOption('24')
+  await expect(page.getByText('第 1 页')).toBeVisible()
+  await expect.poll(() => queries.at(-1)?.getAll('field_id')).toEqual(['24'])
+})
+
 test('慢请求返回时保留最新筛选的结果', async ({ page }) => {
   await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
   await page.route('**/api/statistics', route => route.fulfill({ status: 503 }))

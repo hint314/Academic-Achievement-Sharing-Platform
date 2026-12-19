@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import uuid
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import func, select, update
 
-from app import batch_import, collect, db
+from app import batch_import, collect, db, quality
 
 EXAMPLES = Path(__file__).resolve().parents[2] / 'docs' / 'examples'
 pytestmark = pytest.mark.usefixtures('isolated_mysql_module')
@@ -105,6 +106,59 @@ def test_synthetic_batch_rejects_development_schema(monkeypatch):
     monkeypatch.setattr(batch_import, 'engine', lambda: SimpleNamespace(url=SimpleNamespace(database='aasp_local')))
     with pytest.raises(batch_import.BatchInputError, match='隔离测试库'):
         batch_import.import_batch(EXAMPLES / 'manifest.json')
+
+
+@pytest.mark.parametrize('case', ['changed', 'bom', 'null_digest'])
+def test_batch_integrity_before_connecting(tmp_path, monkeypatch, case):
+    work = sample_work()
+    path = write_batch(tmp_path, [work])
+    data = tmp_path / 'records.jsonl'
+    manifest = json.loads(path.read_bytes())
+    if case == 'bom':
+        data.write_bytes(b'\xef\xbb\xbf' + data.read_bytes())
+    else:
+        manifest['sha256'] = hashlib.sha256(data.read_bytes()).hexdigest() if case == 'changed' else None
+        path.write_text(json.dumps(manifest), encoding='utf-8')
+        data.write_bytes(data.read_bytes().replace(b'2025', b'2024'))
+    monkeypatch.setattr(batch_import, 'engine', lambda: pytest.fail('批次异常仍然尝试连接数据库'))
+    with pytest.raises(batch_import.BatchInputError, match='BOM|SHA-256'):
+        batch_import.import_batch(path)
+
+
+def test_invalid_json_numbers_and_unicode_match_quality(tmp_path):
+    rows = [json.dumps(sample_work())[:-1] + r', "extra": 1e999}',
+            json.dumps(sample_work())[:-1] + r', "extra": "\ud800"}', sample_work()]
+    report = batch_import.import_batch(write_batch(tmp_path, rows))
+    assert [row['issues'] for row in report['rows']] == [['INVALID_JSON'], ['INVALID_JSON'], []]
+    assert report['progress']['published'] == 1
+
+
+def test_malformed_metadata_matches_offline_quality(tmp_path):
+    path = write_batch(tmp_path, [sample_work(authorships=[{'institutions': [None]}]),
+                                  sample_work(title=['错误类型']), sample_work()])
+    receipt = batch_import.import_batch(path)
+    assert [r['status'] for r in receipt['rows']] == ['failed', 'failed', 'published']
+    report = tmp_path / 'receipt.json'
+    report.write_text(json.dumps(receipt), encoding='utf-8')
+    output = tmp_path / 'cleaned'
+    quality.run_batch(path, output, 2026, report)
+    result = json.loads((output / 'reconciliation.json').read_bytes())
+    assert result['comparison'] == {'MATCH': 3}
+    assert [r['quality_issues'] for r in result['rows']] == [['RECORD_INVALID'], ['RECORD_INVALID'], []]
+
+
+def test_repeated_affiliations_do_not_rollback_batch(tmp_path):
+    inst = {'id': 'https://openalex.org/I900001', 'display_name': '模拟机构'}
+    authors = [{'author': {'id': f'https://openalex.org/A90000{i}', 'display_name': f'模拟作者{i}'},
+                'institutions': [inst, inst]} for i in (1, 2)]
+    manifest = write_batch(tmp_path, [sample_work(authorships=authors), sample_work()])
+    assert batch_import.import_batch(manifest)['progress']['published'] == 2
+    assert batch_import.import_batch(manifest)['progress']['unchanged'] == 2
+    t = db.tables()
+    link, org = t['contribution_institution'], t['institution']
+    with db.engine().connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(link.join(org)).where(
+            org.c.external_key == inst['id'])) == 2
 
 
 def test_changed_source_preserves_published_version_and_replays(tmp_path):
