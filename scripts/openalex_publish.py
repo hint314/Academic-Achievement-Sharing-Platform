@@ -18,19 +18,27 @@ def mapped(db, table, keys, key, value='id', *conditions):
     return dict(db.execute(select(column, table.c[value]).where(column.in_(list(keys)), *conditions)).all())
 
 
-def unseen(db, t, source, candidates):
-    """已有来源及 DOI 是抽样排除条件，不用快照覆盖人工修改。"""
+def unseen(db, t, source, candidates, batch_ids, batch_dois, dedup):
+    """只查本轮新候选。已入库优先于批内，来源优先于 DOI，每条仅计一次。"""
     raw, papers = t['source_record'], t['achievement']
-    ids = set(mapped(db, raw, [w['id'] for w, _ in candidates], 'external_id', 'id',
-                     raw.c.source_id == source))
-    dois = set(mapped(db, papers, [w['doi'] for w, _ in candidates], 'canonical_key', 'id',
-                      papers.c.achievement_type == 'paper'))
+    ids = mapped(db, raw, {w['id'] for w, _ in candidates}, 'external_id', 'id',
+                 raw.c.source_id == source)
+    dois = mapped(db, papers, {w['doi'] for w, _ in candidates}, 'canonical_key', 'id',
+                  papers.c.achievement_type == 'paper')
     result = []
     for w, payload in candidates:
-        if w['id'] not in ids and w['doi'] not in dois:
+        if w['id'] in ids:
+            dedup['cross_batch_source'] += 1
+        elif w['doi'] in dois:
+            dedup['cross_batch_doi'] += 1
+        elif w['id'] in batch_ids:
+            dedup['within_batch_source'] += 1
+        elif w['doi'] in batch_dois:
+            dedup['within_batch_doi'] += 1
+        else:
             result.append((w, payload))
-            ids.add(w['id'])
-            dois.add(w['doi'])
+            batch_ids.add(w['id'])
+            batch_dois.add(w['doi'])
     return result
 
 
