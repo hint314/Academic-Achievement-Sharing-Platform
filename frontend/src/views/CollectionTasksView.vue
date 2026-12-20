@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
 import {
-  actionNames, actions, needsUpdate, statusNames, taskHint,
+  actionNames, actions, needsUpdate, pollSeconds, readFilters, saveFilters, statusNames, taskHint,
   type CollectionSource, type CollectionTask, type CollectionTasksApi, type TaskAction,
 } from '../collectionTasks'
 
@@ -23,6 +23,10 @@ const creating = ref(false), source = ref(''), query = ref(''), limit = ref(10)
 let requestKey = ''
 let timer: number | undefined
 let generation = 0
+const online = ref(navigator.onLine)
+const updated = ref(''), failures = ref(0)
+const interval = computed(() => pollSeconds(failures.value))
+let retryList = false, refreshPending = false
 
 function sourceName(id?: string) {
   return sources.value.find(s => s.source_id === id)?.name ?? (id ? '来源 ' + id : '未提供来源')
@@ -45,8 +49,29 @@ function fail(e: unknown) {
 // 后台刷新与写入串行。切换身份或离开页面后丢弃旧响应。
 function schedule() {
   window.clearTimeout(timer)
-  if (running.value && !denied.value) timer = window.setTimeout(() => load(true), 3000)
+  if (!online.value || document.hidden || denied.value || !admin.value) return
+  if (!retryList && !running.value) {
+    failures.value = 0
+    pollError.value = ''
+  }
+  if (refreshPending) {
+    void load()
+  } else if (retryList || running.value) {
+    timer = window.setTimeout(() => load(!retryList), interval.value * 1000)
+  }
 }
+
+function syncAvailability() {
+  online.value = navigator.onLine
+  window.clearTimeout(timer)
+  if (!online.value || document.hidden) return
+  // 写入或刷新尚未结束时，合并为一次后续全量刷新。
+  if (busy.value || loading.value) refreshPending = true
+  else void load()
+}
+document.addEventListener('visibilitychange', syncAvailability)
+window.addEventListener('online', syncAvailability)
+window.addEventListener('offline', syncAvailability)
 
 async function pollActive(client: CollectionTasksApi, current: number) {
   const active = tasks.value.filter(needsUpdate)
@@ -64,25 +89,42 @@ async function pollActive(client: CollectionTasksApi, current: number) {
 async function load(poll = false) {
   const client = props.client
   if (!client || !admin.value || denied.value || busy.value || loading.value) return
+  if (!online.value || document.hidden) return
+  window.clearTimeout(timer)
+  refreshPending = false
   const current = generation
   loading.value = true
   try {
-    if (poll) return await pollActive(client, current)
-    error.value = notice.value = pollError.value = ''
-    const [options, rows] = await Promise.all([client.sources(), client.list()])
-    if (current !== generation) return
-    sources.value = options
-    tasks.value = rows
-    if (!options.some(s => s.source_id === source.value)) source.value = options[0]?.source_id ?? ''
-    stopping.value = ''
+    if (poll) {
+      await pollActive(client, current)
+      if (current !== generation) return
+      if (pollError.value) { failures.value++; return }
+    } else {
+      const [options, rows] = await Promise.all([client.sources(), client.list()])
+      if (current !== generation) return
+      sources.value = options
+      tasks.value = rows
+      if (!options.some(s => s.source_id === sourceFilter.value)) sourceFilter.value = ''
+      if (!options.some(s => s.source_id === source.value)) source.value = options[0]?.source_id ?? ''
+      stopping.value = error.value = notice.value = pollError.value = ''
+      retryList = false
+    }
+    failures.value = 0
+    updated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (e) {
-    if (current === generation) fail(e)
+    if (current !== generation) return
+    retryList = true
+    failures.value++
+    fail(e)
   } finally {
     if (current === generation) { loading.value = false; schedule() }
   }
 }
 
 function resetFilters() { sourceFilter.value = ''; statusFilter.value = '' }
+watch([sourceFilter, statusFilter], ([source, status]) => {
+  if (admin.value) saveFilters(admin.value.account.id, source, status)
+})
 watch([source, query, limit], () => { requestKey = '' })
 watch([admin, () => props.client], () => {
   generation++
@@ -91,10 +133,21 @@ watch([admin, () => props.client], () => {
   busy.value = loading.value = denied.value = creating.value = false
   pollError.value = error.value = notice.value = expanded.value = stopping.value = query.value = source.value = requestKey = ''
   limit.value = 10
-  resetFilters()
+  retryList = refreshPending = false
+  failures.value = 0
+  updated.value = ''
+  const filters = admin.value && readFilters(admin.value.account.id)
+  sourceFilter.value = filters?.source ?? ''
+  statusFilter.value = filters?.status ?? ''
   void load()
 }, { immediate: true, flush: 'sync' })
-onUnmounted(() => { generation++; window.clearTimeout(timer) })
+onUnmounted(() => {
+  generation++
+  window.clearTimeout(timer)
+  document.removeEventListener('visibilitychange', syncAvailability)
+  window.removeEventListener('online', syncAvailability)
+  window.removeEventListener('offline', syncAvailability)
+})
 
 async function submit(command?: { task: CollectionTask; action: TaskAction | 'detail' }) {
   const session = admin.value, client = props.client
@@ -186,15 +239,19 @@ function toggleDetails(task: CollectionTask) {
           <option v-for="(name, code) in statusNames" :key="code" :value="code">{{ name }}</option>
         </select>
         <button v-if="sourceFilter || statusFilter" class="text-button" @click="resetFilters">重置</button>
-        <span class="summary">共 {{ visible.length }} 项<span v-if="running"> · 每 3 秒刷新活动任务</span></span>
-        <button class="secondary-button" :disabled="busy || loading" @click="load()">刷新</button>
+        <span class="summary">在线任务 {{ visible.length }} 项 · {{ updated ? '上次同步 ' + updated : '尚未同步' }}
+          <span v-if="!online"> · 网络离线，已暂停刷新</span>
+          <span v-else-if="failures"> · {{ interval }} 秒后重试</span>
+          <span v-else-if="running"> · 每 {{ interval }} 秒刷新活动任务</span>
+        </span>
+        <button class="secondary-button" :disabled="busy || loading || !online" @click="load()">刷新</button>
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <p v-if="pollError" class="form-error" role="alert">{{ pollError }}</p>
       <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
-      <p v-if="!sources.length && !loading && !error" class="form-description">暂无可用数据来源，暂时无法新建任务。</p>
+      <p v-if="updated && !sources.length && !loading && !error" class="form-description">暂无可用数据来源，暂时无法新建任务。</p>
       <p v-if="loading && !tasks.length" class="loading" role="status">正在读取采集任务…</p>
-      <p v-else-if="!visible.length && !error" class="empty">{{ tasks.length ? '没有符合筛选条件的任务。' : '暂无采集任务。' }}</p>
+      <p v-else-if="updated && !visible.length && !error" class="empty">{{ tasks.length ? '没有符合筛选条件的任务。' : '暂无采集任务。' }}</p>
       <div v-if="visible.length" class="queue">
         <div class="row titles" aria-hidden="true"><span>任务 / 来源</span><span>状态</span><span>采集进度</span><span>操作</span></div>
         <article v-for="t in visible" :key="t.task_id" :aria-label="'任务 ' + t.task_id">
@@ -202,7 +259,7 @@ function toggleDetails(task: CollectionTask) {
             <div><strong>#{{ t.task_id }}</strong><div class="source">{{ sourceName(t.source_id) }}</div></div>
             <span class="badge" :class="t.status">{{ statusNames[t.status] }}</span>
             <div class="progress">
-              <span v-if="t.total === null">已处理 {{ t.processed }} 条</span>
+              <span v-if="t.total === null">已处理 {{ t.processed }} 条 · 总量未知</span>
               <span v-else-if="t.total === 0">空批次</span>
               <template v-else>
                 <div class="counts"><span>{{ t.processed }} / {{ t.total }} 条</span><span>{{ Math.floor(t.processed * 100 / t.total) }}%</span></div>

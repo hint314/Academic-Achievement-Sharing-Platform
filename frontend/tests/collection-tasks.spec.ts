@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
+import sample from '../../docs/examples/task.json' with { type: 'json' }
 import type { CollectionTask, TaskAction, TaskStatus } from '../src/collectionTasks'
 
 const path = '/admin/collection-tasks'
@@ -14,7 +15,7 @@ function task(id: string, status: TaskStatus, total: number | null = 10): Collec
 }
 
 // 只在当前测试页挂载路由。所有 API 请求在浏览器内拦截，不依赖开发库。
-async function openTasks(page: Page, rows: CollectionTask[], role = 'ADMIN') {
+async function openTasks(page: Page, rows: CollectionTask[], role = 'ADMIN', failFirstList = false) {
   const calls = { reads: 0, commands: [] as string[], creates: [] as string[], conflict: false, reject: false, offline: false, failId: '' }
   await page.route('**/src/main.ts', route => route.fulfill({
     contentType: 'application/javascript',
@@ -41,6 +42,10 @@ async function openTasks(page: Page, rows: CollectionTask[], role = 'ADMIN') {
     ] } })
     if (req.method() === 'POST') expect(req.headers()['x-csrf-token']).toBe('test-only')
     if (url === path) {
+      if (req.method() === 'GET' && failFirstList) {
+        failFirstList = false
+        return route.fulfill({ status: 503 })
+      }
       if (req.method() === 'GET') return route.fulfill({ json: { items: rows } })
       const input = req.postDataJSON()
       calls.creates.push(input.request_key)
@@ -74,6 +79,94 @@ async function openTasks(page: Page, rows: CollectionTask[], role = 'ADMIN') {
   await page.goto(path)
   return calls
 }
+
+test('刷新保留两个筛选，重置后不再恢复，批次号不额外计数', async ({ page }) => {
+  const rows = [sample as CollectionTask, task('43', 'SUCCEEDED', 0)]
+  await openTasks(page, rows)
+  const source = page.getByLabel('筛选来源'), status = page.getByLabel('筛选状态')
+  await source.selectOption('1')
+  await status.selectOption('PAUSED')
+  await page.reload()
+  await expect(source).toHaveValue('1')
+  await expect(status).toHaveValue('PAUSED')
+  await expect(page.getByRole('article')).toContainText('已处理 3 条')
+  await page.getByText('重置').click()
+  await page.reload()
+  await expect(page.getByRole('article')).toHaveCount(2)
+  await expect(page.getByText('空批次')).toBeVisible()
+})
+
+test('首次列表请求失败时不误报空列表，自动重试后显示任务', async ({ page }) => {
+  await page.clock.install()
+  await openTasks(page, [sample as CollectionTask], 'ADMIN', true)
+  await expect(page.getByRole('alert')).toContainText('请求失败')
+  await expect(page.getByText('暂无采集任务。')).toHaveCount(0)
+  await expect(page.locator('.collection .summary')).toContainText('6 秒后重试')
+  await page.clock.fastForward(6000)
+  await expect(page.getByRole('article')).toContainText('总量未知')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('连续失败逐步退避至一分钟，成功后恢复三秒且更新时间推进', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-20T10:00:00') })
+  await page.clock.pauseAt(new Date('2026-12-20T10:00:10'))
+  const row = task('41', 'RUNNING')
+  const calls = await openTasks(page, [row])
+  const summary = page.locator('.collection .summary')
+  await expect(summary).toContainText('上次同步 10:00:10')
+  calls.failId = '41'
+  let delay = 3
+  for (const next of [6, 12, 24, 48, 60, 60]) {
+    const before = calls.reads
+    await page.clock.fastForward(delay * 1000 - 1)
+    expect(calls.reads).toBe(before)
+    await page.clock.fastForward(1)
+    await expect.poll(() => calls.reads).toBe(before + 1)
+    await expect(summary).toContainText(next + ' 秒后重试')
+    await expect(page.getByRole('button', { name: '刷新' })).toBeEnabled()
+    delay = next
+  }
+  await expect(summary).toContainText('上次同步 10:00:10')
+  calls.failId = ''
+  row.processed = 8
+  await page.clock.fastForward(60000)
+  await expect(page.getByRole('article')).toContainText('80%')
+  await expect(summary).toContainText('每 3 秒')
+  await expect(summary).not.toContainText('10:00:10')
+  row.status = 'SUCCEEDED'
+  await page.clock.fastForward(3000)
+  await expect(page.getByRole('article')).toContainText('已完成')
+})
+
+test('离线与隐藏期间暂停，恢复可见时同步整个列表', async ({ page, context }) => {
+  await page.clock.install()
+  const rows = [task('41', 'RUNNING')]
+  const calls = await openTasks(page, rows)
+  await expect(page.getByRole('article')).toContainText('运行中')
+  const before = calls.reads
+  await context.setOffline(true)
+  await expect(page.getByText(/网络离线/)).toBeVisible()
+  await page.clock.fastForward(120000)
+  expect(calls.reads).toBe(before)
+  rows[0]!.status = 'PAUSED'
+  await context.setOffline(false)
+  await expect(page.getByRole('article')).toContainText('已暂停')
+  const hide = (hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  rows[0]!.status = 'RUNNING'
+  await hide(true)
+  await hide(false)
+  await expect(page.getByRole('article')).toContainText('运行中')
+  await hide(true)
+  const hiddenReads = calls.reads
+  await page.clock.fastForward(120000)
+  expect(calls.reads).toBe(hiddenReads)
+  rows.push(task('42', 'FAILED'))
+  await hide(false)
+  await expect(page.getByRole('article')).toHaveCount(2)
+})
 
 test('七种状态、未知总量、空批次、筛选和窄屏布局', async ({ page }) => {
   await openTasks(page, [
