@@ -112,6 +112,35 @@ def test_retry_counts_partial_response(tmp_path, source):
     assert next(tmp_path.glob('*.partial')).read_bytes() == data[PARTS[0]][:13]
 
 
+@pytest.mark.parametrize('declared,received', [(None, 20), ('20', 0)])
+def test_overlong_response_stops_before_publish(tmp_path, source, declared, received):
+    data, calls, faults = source
+    part = PARTS[0]
+
+    def oversized(request, headers):
+        if declared:
+            headers['Content-Length'] = declared
+
+        def stream():
+            if declared:
+                pytest.fail('已知响应长度不符时不应读取正文')
+            yield data[part][:20]
+            pytest.fail('超长后不应继续读流')
+
+        return httpx.Response(206, headers=headers, content=stream())
+
+    faults[part] = oversized
+    result = batch.run(tmp_path, PARTS if not declared else [part], 13)
+    assert calls == [(part, 0, 12)] and not result['files']
+    assert result['failures'][0]['downloaded_bytes'] == result['downloaded_bytes'] == received
+    assert result['overrun_bytes'] == max(0, received - 13)
+    assert result['pending'] == (PARTS[1:] if not declared else [])
+    assert not list(tmp_path.glob('*.gz')) and not next(tmp_path.glob('*.partial')).read_bytes()
+    faults.clear()
+    done = batch.run(tmp_path, PARTS, 4096)
+    assert len(done['files']) == 2 and done['overrun_bytes'] == 0
+
+
 def test_corrupt_cache_isolated_then_repaired(tmp_path, source):
     data, calls, _ = source
     part = PARTS[0]
