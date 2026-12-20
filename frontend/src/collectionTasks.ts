@@ -35,6 +35,29 @@ export function needsUpdate(task: CollectionTask) {
   return ['PENDING', 'RUNNING', 'RETRYING'].includes(task.status)
 }
 
+export function pollSeconds(failures: number) {
+  return Math.min(60, 3 * 2 ** failures)
+}
+
+// 只在当前标签页按账号保存筛选，不缓存任务数据。
+export function readFilters(account: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('collection.filters.' + account) ?? '{}')
+    return {
+      source: typeof saved.source === 'string' ? saved.source : '',
+      status: typeof saved.status === 'string' && Object.hasOwn(statusNames, saved.status) ? saved.status : '',
+    }
+  } catch { return { source: '', status: '' } }
+}
+
+export function saveFilters(account: string, source: string, status: string) {
+  const key = 'collection.filters.' + account
+  try {
+    if (source || status) sessionStorage.setItem(key, JSON.stringify({ source, status }))
+    else sessionStorage.removeItem(key)
+  } catch { /* 存储受限时仍允许在当前页面筛选。 */ }
+}
+
 export function taskHint(task: CollectionTask) {
   if (task.error_code === 'RECORD_INVALID') return '部分记录导入失败，请在详情核对失败条数并检查原始数据。'
   if (task.error_code === 'SOURCE_DISABLED') return '来源已停用或许可已变更，请先核对来源状态。'
