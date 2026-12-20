@@ -9,6 +9,9 @@ from pathlib import Path
 import re
 import threading
 import time
+import uuid
+import zlib
+from dataclasses import dataclass
 
 import httpx
 
@@ -16,11 +19,28 @@ BASE = 'https://openalex.s3.us-east-1.amazonaws.com/data/jsonl/works/'
 STEP = 4 * 1024 * 1024
 
 
-def download(manifest, part, dest, workers):
+@dataclass
+class Budget:
+    remaining: int
+    retries: int = 0
+
+
+class BudgetReached(Exception):
+    pass
+
+
+def download(manifest, part, dest, workers, *, budget=None):
+    # 有预算时串行领取字节，避免在途任务超支。
+    if budget is not None:
+        workers = 1
     if not re.fullmatch(r'updated_date=\d{4}-\d{2}-\d{2}/part_\d+\.gz', part):
         raise ValueError('快照路径无效')
-    entry = next(e for e in manifest['files'] if e['url'] == 's3://openalex/data/jsonl/works/' + part)
+    entry = next((e for e in manifest['files'] if e['url'] == 's3://openalex/data/jsonl/works/' + part), None)
+    if entry is None:
+        raise ValueError('清单中没有此分片')
     size = entry['meta']['content_length']
+    if type(size) is not int or size <= 0:
+        raise ValueError('清单长度无效')
     dest.mkdir(parents=True, exist_ok=True)
     target = dest / part.replace('/', '_')
     temp = target.with_suffix('.partial')
@@ -32,6 +52,10 @@ def download(manifest, part, dest, workers):
         if int(head.headers['content-length']) != size:
             raise ValueError('快照已变更')
         stamp = target.with_suffix('.etag')
+        if not re.fullmatch(r'"[^"]+"', etag):
+            raise ValueError('分片缺少强 ETag')
+        if not stamp.exists() and (target.exists() or temp.exists() and temp.stat().st_size):
+            raise ValueError('本地缓存缺少 ETag')
         if stamp.exists() and stamp.read_text() != etag:
             raise ValueError('分片 ETag 变化，不能混合旧分片')
         stamp.write_text(etag)
@@ -39,22 +63,43 @@ def download(manifest, part, dest, workers):
         last = [0.0]
 
         def get(start):
-            end = min(start + STEP, size) - 1
             for attempt in range(6):
+                length = min(STEP, size - start)
+                if budget is not None:
+                    length = min(length, budget.remaining)
+                    if not length:
+                        raise BudgetReached
+                    budget.retries += int(attempt > 0)
+                end = start + length - 1
                 with lock:
                     time.sleep(max(0, last[0] + 2 - time.monotonic()))
                     last[0] = time.monotonic()
                 try:
-                    r = client.get(url, headers={'Range': f'bytes={start}-{end}', 'If-Match': etag})
-                    if r.status_code in (429, 503):
-                        time.sleep(max(10, int(r.headers.get('Retry-After', '10'))))
-                    r.raise_for_status()
-                    if (r.status_code != 206 or r.headers.get('etag') != etag
-                            or r.headers.get('content-range') != f'bytes {start}-{end}/{size}'
-                            or len(r.content) != end - start + 1):
-                        raise ValueError('快照分段校验失败')
-                    return r.content
+                    headers = {'Range': f'bytes={start}-{end}', 'If-Match': etag,
+                               'Accept-Encoding': 'identity'}
+                    with client.stream('GET', url, headers=headers) as r:
+                        if r.status_code in (429, 503) and attempt < 5:
+                            delay = r.headers.get('Retry-After', '')
+                            time.sleep(max(10, int(delay) if delay.isdigit() else 10))
+                        r.raise_for_status()
+                        if (r.status_code != 206 or r.headers.get('etag') != etag
+                                or r.headers.get('content-range') != f'bytes {start}-{end}/{size}'
+                                or r.headers.get('content-encoding', 'identity') != 'identity'
+                                or int(r.headers.get('content-length', length)) != length):
+                            raise ValueError('快照分段校验失败')
+                        data = bytearray()
+                        for chunk in r.iter_bytes():
+                            if budget is not None:
+                                budget.remaining = max(0, budget.remaining - len(chunk))
+                            if len(data) + len(chunk) > length:
+                                raise ValueError('响应超过分段长度')
+                            data.extend(chunk)
+                        if len(data) != length:
+                            raise ValueError('快照分段长度不足')
+                        return data
                 except httpx.HTTPError as exc:
+                    if budget is not None and not budget.remaining:
+                        raise BudgetReached from exc
                     if attempt == 5 or (isinstance(exc, httpx.HTTPStatusError)
                                         and exc.response.status_code in (403, 404, 412)):
                         raise
@@ -63,8 +108,8 @@ def download(manifest, part, dest, workers):
         if not target.exists():
             with temp.open('ab') as out, concurrent.futures.ThreadPoolExecutor(workers) as pool:
                 offset = out.tell()
-                if offset != size and (offset > size or offset % STEP):
-                    raise ValueError('本地缓存不是完整分段')
+                if offset > size:
+                    raise ValueError('本地缓存超过分片长度')
                 # 限制等待写出的分段数，网络抖动时也不把整片读入内存。
                 pending = {}
                 for start in range(offset, size, STEP):
@@ -74,17 +119,30 @@ def download(manifest, part, dest, workers):
                     out.write(pending.pop(start).result())
                     out.flush()
                     os.fsync(out.fileno())
-                    print('download', out.tell(), '/', size, flush=True)
+                    if budget is None:
+                        print('download', out.tell(), '/', size, flush=True)
+                    elif out.tell() < size and not budget.remaining:
+                        raise BudgetReached
     candidate = target if target.exists() else temp
     if candidate.stat().st_size != size:
         raise ValueError('文件大小不符')
-    with gzip.open(candidate) as f:
-        while f.read(STEP):
-            pass
+    try:
+        with gzip.open(candidate) as f:
+            if not f.read(STEP):
+                raise ValueError('空的 gzip 分片')
+            while f.read(STEP):
+                pass
+    except (gzip.BadGzipFile, EOFError, zlib.error, ValueError) as exc:
+        # 保留坏片供排查，重跑时不再复用损坏的断点。
+        candidate.rename(candidate.with_suffix(f'.{uuid.uuid4().hex}.corrupt'))
+        raise ValueError('gzip 校验失败，已隔离坏片') from exc
     if candidate == temp:
         temp.replace(target)
     with target.open('rb') as f:
-        print(part, hashlib.file_digest(f, 'sha256').hexdigest())
+        digest = hashlib.file_digest(f, 'sha256').hexdigest()
+    if budget is None:
+        print(part, digest)
+    return digest
 
 
 if __name__ == '__main__':
