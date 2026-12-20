@@ -20,3 +20,69 @@ python -m pytest tests/test_fetch_snapshots.py tests/test_cloud_collect.py tests
 - 限额 315 字节时第一片完成，第二片只写 13 字节。下次限额 289 字节，首片复用缓存，第二片从偏移 13 完成。另测响应中断已读 4 字节，17 字节预算仅剩 13 字节可重试。
 - MySQL 8.0.45 隔离回归 49 项、10 个子测试通过，另有 Starlette 的 httpx 弃用提示。新增 test_mysql_handoff 将两份下载结果分别交给 cloud_collect.process，写入 2 条成果，并用 FakeClient 逐批复验证据。根目录执行 `python backend/contract.py`，30 条路径、33 个操作一致。
 - HTTP 与 OBS 均用模拟服务。未执行真实云端批次，云端复测由 11 号安排。若需回退，停止批量入口，在新缓存目录使用基线的单片命令，保留原目录供核验。
+
+## 2026-12-20 18:17 ｜ #17 ｜ 超长响应计量和模拟清单
+
+3 号在 `203b2f4` 上建立 `fix/p03-budget-report`，补充 #18。下载器将实收正文和剩余预算分开计算。调度报告新增 `overrun_bytes`，表示本轮实际读取的正文超过预算的字节数。4、11 号仍只接收 `files` 中通过校验的文件。
+
+### 异常响应样例
+
+模拟 HTTP 的响应头声明长度超过请求时，下载器在读取正文前拒收。没有长度声明时，服务端可能一次送来超额数据。下面请求 13 字节，首块就收到 20 字节。程序丢弃整段、停止发请求，保留另一片待续。预算限制发送的请求范围，无法撤回已到达的数据。
+
+```json
+{
+  "max_bytes": 13,
+  "files": [],
+  "failures": [
+    {
+      "part": "updated_date=2026-10-08/part_0001.gz",
+      "error": "响应超过分段长度",
+      "downloaded_bytes": 20,
+      "retries": 0
+    }
+  ],
+  "pending": [
+    "updated_date=2026-10-08/part_0002.gz"
+  ],
+  "downloaded_bytes": 20,
+  "retries": 0,
+  "overrun_bytes": 7
+}
+```
+
+### 续传完成样例
+
+恢复服务后，对上述两片先给 315 字节，再给 289 字节。以下为第二轮的完整 `snapshot-report.json`，只使用模拟论文。两份文件均重新计算过 SHA-256，首片完全复用缓存。
+
+```json
+{
+  "max_bytes": 289,
+  "files": [
+    {
+      "part": "updated_date=2026-10-08/part_0001.gz",
+      "file": "updated_date=2026-10-08_part_0001.gz",
+      "sha256": "092e23d37cead0644aa958a18e887b216cdf34942506dc800d0dabdf1e792cf3",
+      "size": 302,
+      "downloaded_bytes": 0,
+      "retries": 0
+    },
+    {
+      "part": "updated_date=2026-10-08/part_0002.gz",
+      "file": "updated_date=2026-10-08_part_0002.gz",
+      "sha256": "3c1417f2872a38f4dfb806563d24a6510ba1dad17d1321bb3b2a5f7992f879f4",
+      "size": 302,
+      "downloaded_bytes": 289,
+      "retries": 0
+    }
+  ],
+  "failures": [],
+  "pending": [],
+  "downloaded_bytes": 289,
+  "retries": 0,
+  "overrun_bytes": 0
+}
+```
+
+### 补充验收
+
+在 backend 目录执行 `python -m pytest --noconftest tests/test_fetch_snapshots.py -k overlong_response -q`。旧版少计 7 字节，修复后两种异常响应均正确处理，故障解除后可重跑。按上节两条命令复测，离线 10 项通过，含隔离 MySQL 的回归 51 项和 10 个子测试通过，保留一条 Starlette 弃用提示。接口契约一致。没有访问云端。若需回退此改动，恢复到 `203b2f4`，旧版异常超额统计会偏低。

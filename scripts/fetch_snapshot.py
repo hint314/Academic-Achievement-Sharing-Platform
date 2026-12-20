@@ -21,8 +21,13 @@ STEP = 4 * 1024 * 1024
 
 @dataclass
 class Budget:
-    remaining: int
+    limit: int
     retries: int = 0
+    downloaded: int = 0
+
+    @property
+    def remaining(self):
+        return max(0, self.limit - self.downloaded)
 
 
 class BudgetReached(Exception):
@@ -90,7 +95,8 @@ def download(manifest, part, dest, workers, *, budget=None):
                         data = bytearray()
                         for chunk in r.iter_bytes():
                             if budget is not None:
-                                budget.remaining = max(0, budget.remaining - len(chunk))
+                                # 无长度声明的响应可能一次多送数据，先记录实收再拒收整段。
+                                budget.downloaded += len(chunk)
                             if len(data) + len(chunk) > length:
                                 raise ValueError('响应超过分段长度')
                             data.extend(chunk)

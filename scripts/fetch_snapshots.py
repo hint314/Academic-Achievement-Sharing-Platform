@@ -1,6 +1,7 @@
 """按指定顺序下载 works 分片，每次执行按读取的压缩响应正文计量，含失败重试。
 
 python scripts/fetch_snapshots.py --directory CACHE --max-bytes 8388608 PART1 PART2
+超长响应拒绝写入，超出本次预算的实收字节记入 overrun_bytes。
 目录中需有 manifest.json。同一缓存目录一次只运行一个下载进程。
 重复原命令可续跑。snapshot-report.json 仅列出本次选片，files 可交给下游，
 failures 需排查后重跑，pending 等待新预算。退出码 0 完成、1 存在失败、2 预算用尽或参数错误。
@@ -29,7 +30,7 @@ def run(directory, parts, max_bytes):
         if not budget.remaining:
             report['pending'].append(part)
             continue
-        before, retries = budget.remaining, budget.retries
+        before, retries = budget.downloaded, budget.retries
         item = dict(part=part)
         try:
             entry = entries.get(PREFIX + part)
@@ -45,8 +46,9 @@ def run(directory, parts, max_bytes):
             if isinstance(exc, httpx.HTTPStatusError):
                 item['status'] = exc.response.status_code
             report['failures'].append(item)
-        item.update(downloaded_bytes=before - budget.remaining, retries=budget.retries - retries)
-    report.update(downloaded_bytes=max_bytes - budget.remaining, retries=budget.retries)
+        item.update(downloaded_bytes=budget.downloaded - before, retries=budget.retries - retries)
+    report.update(downloaded_bytes=budget.downloaded, retries=budget.retries,
+                  overrun_bytes=max(0, budget.downloaded - max_bytes))
     output = directory / 'snapshot-report.json'
     temp = output.with_suffix('.tmp')
     temp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
