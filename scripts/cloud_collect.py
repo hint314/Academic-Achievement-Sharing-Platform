@@ -4,7 +4,6 @@ from collections import Counter
 from contextlib import contextmanager
 import gzip
 import hashlib
-import itertools
 import json
 from pathlib import Path
 import re
@@ -20,6 +19,7 @@ from app.collect import ensure_context, now, raw_evidence
 from app.db import engine, tables
 from collect_papers import exclusion, project
 from openalex_publish import publish, unseen, RULE
+from verify_cloud import check_committed, verify_objects
 
 CHUNK = 1000
 
@@ -85,7 +85,7 @@ def exclusive():
             lock.exec_driver_sql("SELECT RELEASE_LOCK('aasp.openalex.bulk')")
 
 
-def task_state(t, run, params):
+def task_state(t, run, params, archive, stream):
     task = t['ingestion_task']
     with engine().begin() as db:
         actor, source = ensure_context(db, t)
@@ -96,15 +96,23 @@ def task_state(t, run, params):
                 return None, row.checkpoint
             check(row.status in ('FAILED', 'PAUSED', 'RUNNING'), '任务不可续跑')
             tid, point = row.id, row.checkpoint
-            db.execute(task.update().where(task.c.id == tid).values(
-                status='RUNNING', error_code=None, finished_at=None, heartbeat_at=now()))
+            check(row.requested_by == actor, '导入任务操作者已变更')
+            refs = check_committed(db, tid, run, point)
         else:
             point = dict(line=0, published=0, total=params['target'], compressed=0,
-                         batches=0, excluded={})
+                         batches=0, excluded={}, dedup={})
             tid = db.execute(task.insert().values(
                 source_id=source, run_id=run, requested_by=actor, status='RUNNING',
                 parameters=params, started_at=now(), heartbeat_at=now(), checkpoint=point,
                 progress={'published': 0})).inserted_primary_key[0]
+    if row:
+        # 独占锁仍在，回读对象和重走快照时释放数据库事务及行锁。
+        verify_objects(archive, refs, point=point, part=params['part'], stream=stream)
+        with engine().begin() as db:
+            current = db.execute(select(task).where(task.c.id == tid).with_for_update()).one()
+            check(current == row, '核验期间任务已变更')
+            db.execute(task.update().where(task.c.id == tid).values(
+                status='RUNNING', error_code=None, finished_at=None, heartbeat_at=now()))
     return (actor, source, tid, run), point
 
 
@@ -117,10 +125,12 @@ def record(db, task, tid, point, state, error=None):
 
 
 def process(stream, params, run, archive, until, batch_size=CHUNK):
+    check(batch_size > 0 and 1 <= until <= params['target'], '批次大小或停止位置无效')
     t = tables()
     task = t['ingestion_task']
     with exclusive():
-        ctx, point = task_state(t, run, params)
+        stream = iter(stream)
+        ctx, point = task_state(t, run, params, archive, stream)
         if ctx is None:
             return point
         actor, source, tid, _ = ctx
@@ -128,11 +138,17 @@ def process(stream, params, run, archive, until, batch_size=CHUNK):
         try:
             year = params['year']
             excluded = Counter(point['excluded'])
-            lines = enumerate(itertools.islice(stream, point['line'], None), point['line'] + 1)
+            dedup = Counter(point.get('dedup', {}))
+            # 老检查点只有合计，保留原数，不推测历史重复原因。
+            if 'dedup' not in point and excluded['已有来源或DOI']:
+                dedup['legacy'] = excluded['已有来源或DOI']
+            # 重放校验已将迭代器推进至最后一条已提交证据。
+            lines = enumerate(stream, point['line'] + 1)
             while point['published'] < until:
                 started = time.monotonic()
                 wanted = min(batch_size, until - point['published'])
                 batch = []
+                batch_ids, batch_dois = set(), set()
                 while len(batch) < wanted:
                     chunk = []
                     while len(chunk) < wanted - len(batch):
@@ -145,13 +161,13 @@ def process(stream, params, run, archive, until, batch_size=CHUNK):
                         else:
                             chunk.append(pair)
                     with engine().connect() as db:
-                        fresh = unseen(db, t, source, batch + chunk)
-                    excluded['已有来源或DOI'] += len(batch) + len(chunk) - len(fresh)
-                    batch = fresh
+                        fresh = unseen(db, t, source, chunk, batch_ids, batch_dois, dedup)
+                    batch.extend(fresh)
+                excluded['已有来源或DOI'] = sum(dedup.values())
                 uri, size = archive.store(batch)
                 following = dict(point, published=point['published'] + len(batch), line=line,
                                  compressed=point['compressed'] + size, batches=point['batches'] + 1,
-                                 excluded=dict(excluded))
+                                 excluded=dict(excluded), dedup=dict(dedup))
                 final = following['published'] == params['target']
                 with engine().begin() as db:
                     db.exec_driver_sql("SET SESSION sql_mode='STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'")
