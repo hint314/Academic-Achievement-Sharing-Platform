@@ -16,6 +16,7 @@ from .db import connection, tables
 from .search import search_achievements
 from .statistics import overview
 from .auth import allowed_origins, router as auth_router
+from .audit_query import router as audit_router
 from .claims import router as claims_router
 from .collection_tasks import router as collection_router
 from .reviews import router as reviews_router
@@ -163,6 +164,7 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
         allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
     )
     app.include_router(auth_router)
+    app.include_router(audit_router)
     app.include_router(claims_router)
     app.include_router(collection_router)
     app.include_router(reviews_router)

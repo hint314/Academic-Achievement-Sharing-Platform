@@ -11,7 +11,7 @@
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
 | FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性、独立学者检索 |
 | FR-31～33 统计与创新 | main.statistics、[api.ts](../frontend/src/api.ts) | 公开链路基础计数 | 机构排名、领域分布、合作、创新 |
-| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log | 认领回归覆盖审计失败回滚 | 查询、监控、日志保护验证 |
+| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，认领回归覆盖审计失败回滚 | 监控与存储层日志保护验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
 
