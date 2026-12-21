@@ -1,12 +1,23 @@
 """现行 HTTP 响应、权限与错误契约。仅提供文档元数据，兼容历史数据的返回格式。"""
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 Item = TypeVar('Item')
 ClaimStatus = Literal['PENDING_VERIFICATION', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN']
 AchievementType = Literal['paper', 'patent', 'project', 'award']
 AccessStatus = Literal['OPEN', 'CLOSED', 'UNKNOWN']
+AuditResult = Literal['SUCCESS', 'REJECTED', 'FAILED']
+
+
+class AuditEntry(BaseModel):
+    id: str
+    actor_id: str | None
+    entity_type: str
+    entity_id: str | None
+    action: str
+    result: AuditResult
+    created_at: AwareDatetime
 
 
 class Page(BaseModel, Generic[Item]):
