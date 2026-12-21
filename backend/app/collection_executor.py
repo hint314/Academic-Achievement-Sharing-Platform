@@ -3,10 +3,11 @@ import argparse
 import logging
 import time
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 import httpx
-from sqlalchemy import and_, or_, update, select
+from sqlalchemy import select, update
 from sqlalchemy.exc import DataError, OperationalError
 
 from . import collect, collection_service as service
@@ -19,21 +20,23 @@ logger = logging.getLogger(__name__)
 
 def claim():
     task = tables()['ingestion_task']
-    now = collect.now()
-    due = or_(task.c.status == 'PENDING',
-              and_(task.c.status == 'RETRYING', task.c.next_retry_at <= now),
-              and_(task.c.status == 'RUNNING', task.c.lease_expires_at <= now))
-    with engine().begin() as db:
-        row = db.execute(service.jobs().where(due).order_by(task.c.id).limit(1)
-                         .with_for_update(skip_locked=True)).first()
-        if not row:
-            return None
-        owner = uuid.uuid4().hex
-        db.execute(update(task).where(task.c.id == row.id).values(
-            status='RUNNING', lease_owner=owner, lease_expires_at=now + LEASE,
-            heartbeat_at=now, version=row.version + 1, started_at=row.started_at or now,
-            next_retry_at=None, error_code=None))
-        return row.id, owner
+    with engine().connect() as db:
+        with db.begin():
+            heads = service.queue_heads(db, collect.now())
+        # 每个候选单独开启事务，先锁定再读取，避免复用扫描队列时的旧快照。
+        for task_id in heads:
+            with db.begin():
+                now = collect.now()
+                row = service.lock_candidate(db, task_id, now)
+                if not row:
+                    continue
+                owner = uuid.uuid4().hex
+                db.execute(update(task).where(task.c.id == row.id).values(
+                    status='RUNNING', lease_owner=owner, lease_expires_at=now + LEASE,
+                    heartbeat_at=now, version=row.version + 1, started_at=row.started_at or now,
+                    next_retry_at=None, error_code=None))
+                return row.id, owner
+    return None
 
 
 def owned(db, task_id, owner):
@@ -62,7 +65,7 @@ def failure(exc):
         return ('RATE_LIMITED', False) if code == 429 else ('SOURCE_HTTP_ERROR', code >= 500)
     if isinstance(exc, RuntimeError):
         message = str(exc).lower()
-        # 旧适配器没有透传 Retry-After，暂停自动访问，等待管理员核对额度。
+        # 旧适配器没有透传 Retry-After，任务仍需管理员核对额度后手动重试。
         if 'rate limit' in message:
             return 'RATE_LIMITED', False
         if 'interactive verification' in message:
@@ -76,6 +79,21 @@ def failure(exc):
     return 'IMPORT_FAILED', False
 
 
+def rate_limit_deadline(exc, now):
+    """优先尊重来源的秒数或 HTTP 日期，取不到时沿用首档退避。"""
+    if isinstance(exc, httpx.HTTPStatusError):
+        value = exc.response.headers.get('Retry-After', '').strip()
+        try:
+            if value.isascii() and value.isdecimal():
+                return now + timedelta(seconds=int(value))
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is not None:
+                return date.astimezone(timezone.utc).replace(tzinfo=None)
+        except (ValueError, OverflowError):
+            pass
+    return now + timedelta(minutes=RETRY_MINUTES[0])
+
+
 def record_failure(task_id, owner, exc):
     code, transient = failure(exc)
     logger.warning('任务 %s 执行异常 %s (%s)', task_id, code, type(exc).__name__)
@@ -83,7 +101,13 @@ def record_failure(task_id, owner, exc):
         row = owned(db, task_id, owner)
         if not row:
             return
-        if transient and row.retry_count < len(RETRY_MINUTES):
+        if code == 'RATE_LIMITED':
+            # 当前任务不自动重试，后续任务也不能绕过来源的等待期。
+            until = rate_limit_deadline(exc, collect.now()).isoformat(timespec='microseconds')
+            cp = dict(row.checkpoint)
+            cp['request_after'] = max(cp.get('request_after', ''), until)
+            finish(db, row, 'FAILED', code, checkpoint=cp)
+        elif transient and row.retry_count < len(RETRY_MINUTES):
             delay = timedelta(minutes=RETRY_MINUTES[row.retry_count])
             finish(db, row, 'RETRYING', code, next_retry_at=collect.now() + delay,
                    retry_count=row.retry_count + 1)
@@ -162,6 +186,8 @@ def step(task_id, owner):
         records = db.scalar(select(job.c.page_data).where(job.c.task_id == task_id))
         if records:
             return import_one(db, row, records)
+        if not service.reserve_request(db, row, collect.now()):
+            return False
     records, last = fetch_page(row.source_key, row.parameters, row.checkpoint['offset'])
     return save_page(task_id, owner, records, last)
 
@@ -193,7 +219,8 @@ def main():
         return
     while True:
         try:
-            time.sleep(2 if run_once() else 1)
+            if not run_once():
+                time.sleep(1)
         except OperationalError:
             # 数据库暂时离线时等待重连，遗留任务随后按租约接管。
             logger.warning('数据库暂时不可用，5 秒后重新连接')
