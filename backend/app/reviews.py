@@ -71,6 +71,7 @@ class ReviewDetail(BaseModel):
     review_reason: str | None
     approvable: bool
     blocking_reasons: list[str]
+    protected_fields: list[str]
 
 
 class ReviewPage(BaseModel):
@@ -164,6 +165,7 @@ def review_statement(t):
             achievement.c.version.label('current_version'),
             achievement.c.updated_at.label('current_updated_at'),
             achievement.c.merged_into_id.label('current_merged_into_id'),
+            achievement.c.manual_protections.label('current_manual_protections'),
             account.c.login_name.label('reviewed_by'),
         )
         .select_from(etl.join(revision, revision.c.id == etl.c.source_revision_id)
@@ -230,6 +232,8 @@ def detail_view(row):
         'review_reason': row.review_reason,
         'approvable': row.status == 'REVIEW_REQUIRED' and not blockers,
         'blocking_reasons': blockers,
+        'protected_fields': sorted(protected_fields(row.current_manual_protections))
+        if row.target_id is not None else [],
     }
 
 
