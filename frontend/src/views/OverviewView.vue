@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import SampleRelations from '../components/SampleRelations.vue'
 import { get, typeNames, type Statistics } from '../api'
 
 const stats = ref<Statistics>()
@@ -82,6 +83,7 @@ const distributions = computed(() => {
       </div>
       <p class="definition">统计口径 · {{ stats.definition }}</p>
     </template>
+    <SampleRelations />
   </article>
 </template>
 

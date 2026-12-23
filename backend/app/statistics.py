@@ -5,17 +5,34 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 
 METRIC = 'public.achievements'
-VERSION = 'primary-field-v1'
+VERSION = 'primary-field-v2'
 
 
 def overview(db, tables, condition):
     a, field = tables['achievement'], tables['research_field']
     dimensions = (a.c.achievement_type, a.c.year, field.c.id, field.c.name, field.c.taxonomy_version)
-    # 一条查询保证三种分布使用同一批成果。来源许可由 EXISTS 判断，避免多来源重复计数。
-    query = (select(*dimensions, func.count())
-             .select_from(a.join(field, a.c.primary_field_id == field.c.id))
-             .where(condition).group_by(*dimensions))
+    source = a.join(field, a.c.primary_field_id == field.c.id)
     now = datetime.now(timezone.utc)
+    timestamp = now.replace(tzinfo=None)
+    snapshots = tables['statistics_snapshot']
+    previous = db.execute(
+        select(snapshots.c.result_payload, snapshots.c.basis_revisions)
+        .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == VERSION,
+               snapshots.c.created_at >= timestamp.replace(hour=0, minute=0, second=0, microsecond=0))
+        .order_by(snapshots.c.created_at.desc(), snapshots.c.id.desc()).limit(1)
+    ).first()
+
+    # 每次重新检查公开条件。按成果 ID 和所有分布字段计算无序指纹，
+    # 避免同量替换、领域改名和来源撤权时复用旧分布。与聚合共用 MySQL 一致性读。
+    row_hash = func.unhex(func.sha2(func.json_array(a.c.id, *dimensions), 256))
+    size, fingerprint = db.execute(
+        select(func.count(), func.hex(func.bit_xor(row_hash))).select_from(source).where(condition)
+    ).one()
+    revision = {'size': size, 'fingerprint': fingerprint}
+    if previous and previous.basis_revisions.get('public') == revision:
+        return dict(previous.result_payload, generated_at=now.isoformat())
+
+    query = select(*dimensions, func.count()).select_from(source).where(condition).group_by(*dimensions)
     types, years, fields = Counter(), Counter(), Counter()
     versions = set()
     for kind, year, key, label, version, count in db.execute(query):
@@ -34,20 +51,7 @@ def overview(db, tables, condition):
         'definition': '已发布、未合并且至少有一个获许可来源的成果，每项按主领域计一次，年度分布略去未知年份。',
         'generated_at': now.isoformat(),
     }
-    snapshots = tables['statistics_snapshot']
-    # 每次都重新核算权限。同一天相同分布只保存一次，避免页面刷新不断写入。
-    basis = {'taxonomy_versions': sorted(versions)}
-    previous = db.execute(
-        select(snapshots.c.result_payload, snapshots.c.created_at, snapshots.c.basis_revisions)
-        .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == VERSION)
-        .order_by(snapshots.c.created_at.desc(), snapshots.c.id.desc()).limit(1)
-    ).first()
-    if previous and previous.created_at.date() == now.date() and previous.basis_revisions == basis:
-        comparable = dict(previous.result_payload, generated_at=result['generated_at'])
-        if comparable == result:
-            return result
-
-    timestamp = now.replace(tzinfo=None)
+    basis = {'taxonomy_versions': sorted(versions), 'public': revision}
     db.execute(snapshots.insert().values(
         metric_key=METRIC, definition_version=VERSION,
         taxonomy_version=next(iter(versions)) if len(versions) == 1 else ('mixed' if versions else 'none'),
