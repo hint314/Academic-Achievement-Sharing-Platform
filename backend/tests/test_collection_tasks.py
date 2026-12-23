@@ -1,6 +1,7 @@
-"""默认应用采集任务和故障演练。仅用 conftest 的临时库和本地固定样本。"""
+"""默认应用采集任务和故障演练。每个场景独立保存来源限频记录，只使用本地固定样本。"""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import timedelta, timezone
+from email.utils import format_datetime
 from threading import Barrier
 from uuid import uuid4
 
@@ -9,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
-from app import auth, collect, db
+from app import collect, db
 from app import collection_executor as worker
 from app.main import app
 from factories import WEB, create_account, csrf, login, name
@@ -19,21 +20,16 @@ SOURCES = '/api/admin/collection-sources'
 
 
 @pytest.fixture
-def admin(admin_session, monkeypatch, tmp_path):
-    token, session = admin_session
+def admin(fresh_mysql, monkeypatch, tmp_path):
+    with db.engine().begin() as conn:
+        collect.ensure_context(conn, db.tables())
     monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
-    # 现有 CLI 的导入函数默认写真实标志，隔离夹具将本次生成的成果标回模拟。
+    # 模拟数据从写入时就带上标记，避免与真实成果混淆。
     original = collect.import_record
 
     def synthetic(conn, t, work, *args):
         assert conn.engine.url.database.startswith('aasp_test_') and work['synthetic']
-        result = original(conn, t, work, *args)
-        if result == 'published':
-            raw, link, achievement = t['source_record'], t['achievement_source'], t['achievement']
-            ids = select(link.c.achievement_id).select_from(link.join(raw)).where(
-                raw.c.external_id == work['id'], raw.c.task_id == args[0])
-            conn.execute(update(achievement).where(achievement.c.id.in_(ids)).values(synthetic=True))
-        return result
+        return original(conn, t, work, *args, synthetic=True)
 
     monkeypatch.setattr(collect, 'import_record', synthetic)
 
@@ -42,12 +38,9 @@ def admin(admin_session, monkeypatch, tmp_path):
 
     monkeypatch.setattr(collect, 'fetch_openalex', offline)
     monkeypatch.setattr(collect, 'fetch_dblp', offline)
-    with TestClient(app, headers={**WEB, **csrf(session)}, cookies={auth.COOKIE: token}) as client:
+    with TestClient(app, headers=WEB, client=(name(), 50000)) as client:
+        client.headers.update(csrf(login(client, create_account(role='ADMIN'))))
         yield client
-        # 同一测试库还有其他模块的 CLI 任务，只清理本组未结束的测试任务。
-        for row in client.get(PATH).json()['items']:
-            if row['status'] in ('PENDING', 'RUNNING', 'RETRYING', 'PAUSED'):
-                control(client, row, 'stops')
 
 
 @pytest.fixture
@@ -79,6 +72,214 @@ def sample(i):
     return {'id': f'https://openalex.org/W90000000{i}', 'title': f'固定样本 {i}',
             'synthetic': True, 'type': 'article', 'publication_year': 2025,
             'primary_topic': {'id': 'https://openalex.org/T900', 'display_name': '模拟领域'}}
+
+
+def dblp_payload(payload):
+    with db.engine().begin() as conn:
+        _, source = collect.ensure_context(conn, db.tables(), 'dblp')
+    return dict(payload, source_id=str(source), request_key=uuid4().hex)
+
+
+def test_source_queue_survives_restart_and_skips_throttled_head(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    source = db.tables()['data_source']
+    with db.engine().begin() as conn:
+        conn.execute(update(source).where(source.c.id == int(payload['source_id'])).values(
+            access_policy=func.json_set(source.c.access_policy, '$.request_interval_seconds', 7)))
+    requests = []
+
+    def empty_page(key, params, offset):
+        requests.append((key, params['query'], offset))
+        return [], True
+
+    monkeypatch.setattr(worker, 'fetch_page', empty_page)
+    first = create(admin, payload)
+    second = create(admin, dict(payload, request_key=uuid4().hex,
+                                parameters={'query': 'second', 'limit': 25}))
+    third = create(admin, dblp_payload(payload))
+    assert worker.run_once()
+    assert detail(admin, first)['total'] == 0
+    # 丢弃连接后重新领取，不依赖执行器进程内的计时器。
+    db.engine().dispose()
+    assert worker.run_once()
+    assert detail(admin, third)['status'] == 'SUCCEEDED'
+    clock += timedelta(seconds=7, microseconds=-1)
+    assert not worker.run_once()
+    assert detail(admin, second) == second
+    clock += timedelta(microseconds=1)
+    assert worker.run_once()
+    assert detail(admin, second)['status'] == 'SUCCEEDED'
+    assert requests == [('openalex', 'software engineering', 0),
+                        ('dblp', 'software engineering', 0), ('openalex', 'second', 0)]
+
+
+def test_future_task_yields_to_ready_job_and_obeys_default_interval(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: [])
+    scheduled = create(admin, payload)
+    task, source = db.tables()['ingestion_task'], db.tables()['data_source']
+    with db.engine().begin() as conn:
+        conn.execute(update(task).where(task.c.id == int(scheduled['task_id'])).values(
+            scheduled_at=clock + timedelta(seconds=5)))
+        # 旧来源可能没有间隔配置。
+        conn.execute(update(source).where(source.c.id == int(payload['source_id'])).values(
+            access_policy=func.json_remove(source.c.access_policy, '$.request_interval_seconds')))
+    assert not worker.claim()
+    clock += timedelta(seconds=4)
+    ready = create(admin, dict(payload, request_key=uuid4().hex))
+    assert worker.run_once() and detail(admin, ready)['status'] == 'SUCCEEDED'
+    clock += timedelta(seconds=1)
+    assert not worker.claim() and detail(admin, scheduled) == scheduled
+    clock += timedelta(seconds=1)
+    assert worker.run_once() and detail(admin, scheduled)['status'] == 'SUCCEEDED'
+
+
+def test_concurrent_workers_serialize_one_source(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    first = create(admin, payload)
+    second = create(admin, dict(payload, request_key=uuid4().hex))
+    third = create(admin, dblp_payload(payload))
+    start = Barrier(2, timeout=10)
+
+    def claim_one():
+        start.wait()
+        return worker.claim()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leases = [pool.submit(claim_one) for _ in range(2)]
+        claimed = [future.result() for future in leases]
+    assert {lease[0] for lease in claimed if lease} == {int(first['task_id']), int(third['task_id'])}
+    clock += worker.LEASE - timedelta(microseconds=1)
+    assert not worker.claim()
+    assert detail(admin, second) == second
+    clock += timedelta(microseconds=1)
+    replacement = worker.claim()
+    assert replacement[0] == int(first['task_id'])
+    old = next(lease for lease in claimed if lease[0] == replacement[0])
+    assert not worker.step(*old)
+    assert detail(admin, first)['run_id'] == first['run_id']
+
+
+def test_paging_yields_to_other_source_and_stop_cancels_wait(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    calls = []
+
+    def pages(key, params, offset):
+        calls.append((key, offset))
+        if key == 'dblp':
+            return [], True
+        return [sample(90 + offset)], offset == 1
+
+    monkeypatch.setattr(worker, 'fetch_page', pages)
+    task = create(admin, payload)
+    other = create(admin, dblp_payload(payload))
+    assert worker.run_once()
+    waiting = detail(admin, task)
+    assert waiting['status'] == 'RUNNING' and waiting['processed'] == 1 and waiting['total'] is None
+    assert worker.run_once() and detail(admin, other)['status'] == 'SUCCEEDED'
+    paused = control(admin, waiting, 'pauses')
+    resumed = control(admin, paused, 'resumptions')
+    assert not worker.run_once()
+    stopped = control(admin, resumed, 'stops')
+    clock += worker.LEASE
+    assert not worker.run_once()
+    assert detail(admin, task) == stopped
+    assert calls == [('openalex', 0), ('dblp', 0)]
+
+
+def test_timeout_does_not_block_other_sources(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    calls = []
+
+    def pages(key, params, offset):
+        calls.append(key)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout('模拟来源超时')
+        return [], True
+
+    monkeypatch.setattr(worker, 'fetch_page', pages)
+    first = create(admin, payload)
+    second = create(admin, dict(payload, request_key=uuid4().hex))
+    other = create(admin, dblp_payload(payload))
+    assert worker.run_once()
+    assert detail(admin, first)['status'] == 'RETRYING'
+    assert worker.run_once() and detail(admin, other)['status'] == 'SUCCEEDED'
+    clock += timedelta(seconds=59)
+    assert not worker.claim()
+    assert detail(admin, second) == second
+    clock += timedelta(seconds=1)
+    assert worker.run_once() and detail(admin, first)['status'] == 'SUCCEEDED'
+    assert not worker.claim()
+    clock += timedelta(seconds=2)
+    assert worker.run_once() and detail(admin, second)['status'] == 'SUCCEEDED'
+    assert calls == ['openalex', 'dblp', 'openalex', 'openalex']
+
+
+@pytest.mark.parametrize('header,wait', [('120', 120), ('date', 120), ('0', 2), (None, 60)])
+def test_rate_limit_delays_queued_requests_without_retrying_failed_task(
+        admin, payload, monkeypatch, header, wait):
+    clock = collect.now().replace(microsecond=0)
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    if header == 'date':
+        header = format_datetime((clock + timedelta(seconds=wait)).replace(tzinfo=timezone.utc), usegmt=True)
+
+    def limited(*args):
+        if header is None:
+            raise RuntimeError('OpenAlex rate limit reached. Respect Retry-After and retry later.')
+        httpx.Response(429, headers={'Retry-After': header},
+                       request=httpx.Request('GET', 'https://example.invalid/')).raise_for_status()
+
+    monkeypatch.setattr(collect, 'fetch_openalex', limited)
+    monkeypatch.setattr(collect, 'fetch_dblp', lambda *_: [])
+    first = create(admin, payload)
+    next_task = create(admin, dict(payload, request_key=uuid4().hex))
+    other = create(admin, dblp_payload(payload))
+    assert worker.run_once()
+    failed = detail(admin, first)
+    assert (failed['status'], failed['error_code']) == ('FAILED', 'RATE_LIMITED')
+    assert worker.run_once() and detail(admin, other)['status'] == 'SUCCEEDED'
+    clock += timedelta(seconds=wait, microseconds=-1)
+    assert not worker.claim()
+    clock += timedelta(microseconds=1)
+    monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: [])
+    assert worker.run_once() and detail(admin, next_task)['status'] == 'SUCCEEDED'
+    assert detail(admin, first) == failed
+
+
+def test_late_response_cannot_replace_new_lease_page(admin, payload, monkeypatch):
+    clock = collect.now()
+    monkeypatch.setattr(collect, 'now', lambda: clock)
+    monkeypatch.setattr(worker, 'LEASE', timedelta(seconds=1))
+    task = create(admin, payload)
+    old = worker.claim()
+    replacement = None
+
+    def slow_fetch(*args):
+        nonlocal clock, replacement
+        # 请求还没返回就失去租约，接管者仍要等满来源间隔。
+        clock += timedelta(seconds=1)
+        assert not worker.claim()
+        clock += timedelta(seconds=1)
+        replacement = worker.claim()
+        assert replacement[0] == old[0] and replacement[1] != old[1]
+        monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: [sample(95)])
+        assert worker.step(*replacement)
+        return [sample(96)]
+
+    monkeypatch.setattr(collect, 'fetch_openalex', slow_fetch)
+    assert not worker.step(*old)
+    assert not worker.step(*replacement)
+    final = detail(admin, task)
+    assert final['status'] == 'SUCCEEDED' and final['run_id'] == task['run_id']
+    assert final['processed'] == final['progress']['published'] == 1
+    raw = db.tables()['source_record']
+    with db.engine().connect() as conn:
+        assert conn.scalars(select(raw.c.external_id).where(raw.c.task_id == old[0])).all() == [sample(95)['id']]
 
 
 def test_collection_schema_on_default_app():
@@ -169,14 +370,11 @@ def test_concurrent_creation_claim_and_commands(admin, payload):
     ('DBLP requires interactive verification on this network.', 'SOURCE_VERIFICATION_REQUIRED'),
 ])
 def test_dblp_restrictions(admin, payload, monkeypatch, message, error):
-    with db.engine().begin() as conn:
-        _, source = collect.ensure_context(conn, db.tables(), 'dblp')
-
     def limited(*args):
         raise RuntimeError(message)
 
     monkeypatch.setattr(collect, 'fetch_dblp', limited)
-    task = create(admin, dict(payload, source_id=str(source)))
+    task = create(admin, dblp_payload(payload))
     assert worker.run_once()
     failed = detail(admin, task)
     assert failed['error_code'] == error and failed['status'] == 'FAILED'
@@ -196,6 +394,9 @@ def test_pause_during_retry_keeps_checkpoint_and_budget(admin, payload, monkeypa
 
     monkeypatch.setattr(worker, 'fetch_page', pages)
     task = create(admin, payload)
+    assert worker.run_once()
+    assert offsets == [0] and not worker.claim()
+    clock += timedelta(seconds=2)
     assert worker.run_once()
     waiting = detail(admin, task)
     assert waiting['status'] == 'RETRYING' and waiting['processed'] == 1
@@ -259,6 +460,10 @@ def test_resume_after_pause_timeout_and_crash(admin, payload, monkeypatch):
     resumed = control(admin, paused, 'resumptions')
     assert resumed['task_id'] == task['task_id'] and resumed['run_id'] == task['run_id']
     assert worker.run_once()
+    assert offsets == [0] and detail(admin, task)['processed'] == 2
+    assert not worker.claim()
+    clock += timedelta(seconds=2)
+    assert worker.run_once()
     retry = detail(admin, task)
     assert (retry['processed'], retry['status'], retry['error_code']) == (2, 'RETRYING', 'TIMEOUT')
     assert not worker.claim()
@@ -305,6 +510,8 @@ def test_retry_schedule_and_manual_replay(admin, payload, monkeypatch):
     pending = control(admin, failed, 'retries', key)
     assert pending == control(admin, failed, 'retries', key)
     monkeypatch.setattr(collect, 'fetch_openalex', lambda *_: [])
+    assert not worker.claim()
+    clock += timedelta(seconds=2)
     assert worker.run_once()
     done = detail(admin, task)
     assert done['total'] == done['processed'] == 0 and done['status'] == 'SUCCEEDED'
