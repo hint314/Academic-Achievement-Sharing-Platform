@@ -51,18 +51,14 @@
 
 ### 与 4 号二阶段导入程序联调
 
-使用 [PR #21](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pull/21) 合入采集分支后的 `9e671f8`。以下命令从仓库根目录执行，首次将指定脚本导出到 Git 忽略的 `runtime/`。使用本地隔离 MySQL、内存对象存储和[显式验收用例](../backend/tests/p05_bulk_acceptance.py)，无需云端凭据。真实样本测试需要按下文准备 `runtime/p05-real/input` 和 `runtime/openalex-cache`，仅验证模拟数据时可在最后一条命令追加 `-k quality_findings`。
+集成后直接验收当前仓库的导入程序。以下命令在仓库根目录执行，使用本地隔离 MySQL 和内存对象存储，无需云端凭据。真实样本测试需要按下文准备 `runtime/p05-real/input` 和 `runtime/openalex-cache`。仅验证模拟数据时可在最后一条命令追加 `-k quality_findings`。
 
 ```powershell
-git fetch origin feat/p11-cloud-bulk
-New-Item -ItemType Directory -Force -Path runtime/p05-v2 | Out-Null
-git archive --format=zip -o runtime/p05-v2/p04-9e671f8.zip 9e671f8 scripts/cloud_collect.py scripts/openalex_publish.py scripts/verify_cloud.py scripts/fetch_snapshot.py backend/tests/test_cloud_collect.py
-Expand-Archive -LiteralPath runtime/p05-v2/p04-9e671f8.zip -DestinationPath runtime/p05-v2/p04-9e671f8
 Set-Location backend
 ../.venv/Scripts/python.exe -X utf8 -m pytest tests/p05_bulk_acceptance.py -q
 ```
 
-复跑时可复用已导出的目录。2026-12-23 本地验收结果如下。
+2026-12-23 基于 [PR #21](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pull/21) 的 `9e671f8` 本地验收结果如下。
 
 | 输入 | 核对方式 | 结果 |
 |---|---|---|

@@ -10,7 +10,7 @@
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
 | FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性、独立学者检索 |
-| FR-31～33 统计与创新 | main.statistics、[api.ts](../frontend/src/api.ts) | 公开链路基础计数 | 机构排名、领域分布、合作、创新 |
+| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | 机构排名和合作图目前使用固定样例，尚未接入真实数据 |
 | FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，认领回归覆盖审计失败回滚 | 监控与存储层日志保护验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
@@ -69,11 +69,11 @@
 
 ## 检索、统计和公开口径
 
-当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次实时查询，UTC 当天首次查询或分布、分类版本变化时写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
+当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次重新核对公开成果及统计维度。UTC 当天的 v2 快照与当前数据一致时复用分布，否则重新聚合并写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
 
-现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、definition、generated_at，年份为空的成果只参与总数和类型计数。
+现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、by_field、definition、generated_at，年份为空的成果只参与总数和类型计数。
 
-可选 `field_id` 按主领域筛选，例如 `field_id=42&field_id=81` 匹配任一所选领域，再与关键词、成果类型、年份和开放状态等条件取交集。领域 ID 是正整数，未匹配的合法 ID 返回空结果。列表和总量使用相同的公开范围。成果发现页支持单选，领域选项来自公开统计的 `by_field`，切换领域回到第 1 页。
+可选 `field_id` 按主领域筛选，例如 `field_id=42&field_id=81` 匹配任一所选领域，再与关键词、成果类型、年份和开放状态等条件取交集。领域 ID 是正整数，未匹配的合法 ID 返回空结果。列表和总量使用相同的公开范围。成果发现页支持单选，也保留 URL 中的多个领域条件。领域选项来自公开统计的 `by_field`，切换领域回到第 1 页。
 
 规划约定如下。
 

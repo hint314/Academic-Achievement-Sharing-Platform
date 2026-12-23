@@ -68,6 +68,10 @@ npm.cmd --prefix frontend ci
 
 登录管理员账号后调用 `GET /api/admin/audit-logs`，可按时间、操作者 ID 和操作结果分页筛选。[请求示例和迁移验证](docs/p01-integration.md#二阶段管理员审计查询)列出了返回字段和复验步骤。
 
+## 云端批量采集
+
+使用 [OpenAlex 快照采集与容量验收](docs/cloud-bulk.md) 在独立进程中分批筛选论文、上传私有 OBS 并写入 MySQL。适用于批量新增，沿用质量校验和公开判断。此入口与管理员的小批在线任务独立，默认不会自动运行。
+
 ## 管理员采集任务
 
 启动前在 PowerShell 设置 `$env:VITE_COLLECTION_TASKS='true'`，然后按上文启动项目。已运行的前端需重启才能加载开关。管理员登录后进入“采集任务”。默认后端已提供来源、任务列表、创建、详情及四个控制操作。空库需先[登记获准的来源](docs/p02-collection-tasks.md#接入与运行)。
@@ -108,7 +112,7 @@ Pop-Location
 
 ## 验证
 
-本轮的分项结果、500 条真实论文复验、行覆盖率和演示步骤见 [11 号阶段验收记录](docs/p11-acceptance.md)。成果复核 API 已接入默认应用。前端导航接入后，按该记录文末清单补测真实页面。下方默认命令仍会运行全部常规用例。
+成果复核已接入管理员菜单和 `/admin/reviews`。采集任务页面需开启 `VITE_COLLECTION_TASKS=true`。常规后端测试包含快照与批量采集模拟用例，500 条真实样本另按[质量与批量导入联调](docs/p05-quality.md#与-4-号二阶段导入程序联调)复验。参阅[二阶段集成记录](docs/implementation.md#二阶段集成)及[第一阶段验收记录](docs/p11-acceptance.md)。
 
 [GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
 

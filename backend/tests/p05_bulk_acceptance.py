@@ -11,18 +11,13 @@ from app import db, quality
 from app.quality_analysis import Analysis
 
 ROOT = Path(__file__).resolve().parents[2]
-BULK = ROOT / 'runtime/p05-v2/p04-9e671f8'
 INPUT = ROOT / 'runtime/p05-real/input'
 
 
 @pytest.fixture
-def importer(fresh_mysql, monkeypatch):
-    """使用固定版本的脚本与内存对象存储，数据库仅限隔离测试库。"""
+def importer(fresh_mysql):
+    """始终验收当前检出的导入器，避免旧版导出目录遮蔽集成代码。"""
     assert db.engine().url.database.startswith('aasp_test_')
-    if not (BULK / 'backend/tests/test_cloud_collect.py').is_file():
-        pytest.fail('请先按 docs/p05-quality.md 导出 4 号采集分支的 9e671f8 版本')
-    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
-    monkeypatch.syspath_prepend(str(BULK / 'backend/tests'))
     import test_cloud_collect
     return test_cloud_collect
 
