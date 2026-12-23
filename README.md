@@ -112,7 +112,7 @@ Pop-Location
 
 ## 验证
 
-本轮的分项结果、500 条真实论文复验、行覆盖率和演示步骤见 [11 号阶段验收记录](docs/p11-acceptance.md)。成果复核 API 已接入默认应用。前端导航接入后，按该记录文末清单补测真实页面。下方默认命令仍会运行全部常规用例。
+成果复核已接入管理员菜单和 `/admin/reviews`。采集任务页面需开启 `VITE_COLLECTION_TASKS=true`。常规后端测试包含快照与批量采集模拟用例，500 条真实样本另按[质量与批量导入联调](docs/p05-quality.md#与-4-号二阶段导入程序联调)复验。参阅[二阶段集成记录](docs/implementation.md#二阶段集成)及[第一阶段验收记录](docs/p11-acceptance.md)。
 
 [GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
 

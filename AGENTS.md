@@ -4,7 +4,7 @@
 
 ## 四天并行开发
 
-按成员编号查[分工与交接](docs/parallel.md)对应行。1 号整合后端入口和快照，9 号整合前端入口，11 号维护公共回归。只改本人模块，其他入口提供接入说明。3、4、5 共用单来源批次，2、10 共用任务状态样例。模拟通过与真实联调分别记录。
+二阶段先查[集成记录](docs/implementation.md#二阶段集成)。[第一阶段分工](docs/parallel.md)保留供追溯。1 号整合后端入口和快照，9 号整合前端入口，11 号维护公共回归。只改本人模块，其他入口提供接入说明。3、4、5 共用单来源批次，2、10 共用任务状态样例。模拟通过与真实联调分别记录。
 
 ## 修改前
 
@@ -32,7 +32,7 @@
 
 二阶段 1 号在 `create_app()` 注册 [审计查询](docs/p01-integration.md#二阶段管理员审计查询)。查询只读摘要，不返回 details、trace_id 或账号凭据。涉及该接口时在 backend 运行 `python -m pytest tests/test_audit_query.py tests/test_integration.py -q`，覆盖空库与升级库。
 
-独立批量入口见 [云端采集与验收](docs/cloud-bulk.md)。改动单条导入涉及的字段、关联或校验时，同步检查 `scripts/openalex_publish.py` 和 `backend/tests/test_cloud_collect.py`。批量模式的证据定位为 OBS 对象 URI 加一基行号，保留旧版本地路径的读取能力。
+独立批量入口见 [云端采集与验收](docs/cloud-bulk.md)。改动单条导入涉及的字段、关联或校验时，同步检查 `scripts/openalex_publish.py` 和 `backend/tests/test_cloud_collect.py`。批量模式的证据定位为 OBS 对象 URI 加一基行号，保留旧版本地路径的读取能力。跨模块对账直接运行[当前版本联调用例](docs/p05-quality.md#与-4-号二阶段导入程序联调)，不导出旧分支。
 
 按改动范围执行检查，报告变更、结果、未验证项和遗留问题。首次复制[空白模板](开发日志/_模板.md)，以后在 `开发日志/<GitHub用户名>.md` 末尾按任务追加。用户名或任务号缺失时只交付待补草稿，不猜身份。合并前至少一名其他组员审阅通过。
 

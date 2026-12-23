@@ -88,13 +88,13 @@
 
 ## 9 号接入
 
-前端在权威菜单接入后，由 9 号在 `frontend/src/router/index.ts` 添加管理员页面，并传入模块客户端：
+[管理员路由](../frontend/src/router/index.ts)已接入主导航，使用以下配置。修改时沿用现有注册项。
 
 ```ts
 import { reviewsApi } from '../reviews'
 
 {
-  path: '/admin/reviews',
+  path: '/admin/reviews', name: 'admin-reviews',
   component: () => import('../views/ReviewQueueView.vue'),
   meta: { requiresAuth: true, adminOnly: true },
   props: { client: reviewsApi },
@@ -119,4 +119,4 @@ npm.cmd run test:e2e -- tests/reviews.spec.ts
 Pop-Location
 ```
 
-后端测试使用默认应用与临时 MySQL 库。浏览器用例仍会模拟复核接口，9 号接入管理菜单后由 11 号按[补测清单](p11-acceptance.md#人工复核接入后补测)验证真实页面。
+后端测试使用默认应用与临时 MySQL 库。`reviews.spec.ts` 模拟复核决定和冲突响应。另在根目录运行 `.venv/Scripts/python.exe scripts/test-browser.py`，由 `p09-navigation.spec.ts` 通过实际登录和列表接口核对匿名、普通用户、管理员的访问结果。审批写入与回滚由后端用例单独验证。

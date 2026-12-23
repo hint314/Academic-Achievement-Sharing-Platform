@@ -86,3 +86,9 @@ python -m pytest tests/test_fetch_snapshots.py tests/test_cloud_collect.py tests
 ### 补充验收
 
 在 backend 目录执行 `python -m pytest --noconftest tests/test_fetch_snapshots.py -k overlong_response -q`。旧版少计 7 字节，修复后两种异常响应均正确处理，故障解除后可重跑。按上节两条命令复测，离线 10 项通过，含隔离 MySQL 的回归 51 项和 10 个子测试通过，保留一条 Starlette 弃用提示。接口契约一致。没有访问云端。若需回退此改动，恢复到 `203b2f4`，旧版异常超额统计会偏低。
+
+## 2026-12-23 22:28 ｜ 二阶段集成 ｜ 主线与批量采集合并
+
+- 在 `integration/phase2` 合并 `a03651a` 和 `9e671f8`，合并提交 `877fbae`。解决 README、AGENTS 两处冲突，保留管理员审计与采集两套入口。
+- 联调测试改用当前导入器，去掉旧分支导出与路径覆盖。同步正式复核导航、统计快照、样例范围及交接说明。未新增接口、依赖或迁移。
+- [复现命令、实测与待验项](../docs/implementation.md#二阶段集成)。后端 179 项及 10 个子测试、显式对账 2 项、Edge 51 项均通过。未连接云端。需要回退时使用合并前的主线版本，保留采集分支和已有数据。

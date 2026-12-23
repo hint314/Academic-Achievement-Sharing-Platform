@@ -87,3 +87,37 @@
 ## 2026-12-19 · 管理员成果复核接入
 
 基于 `af45eb1`，1 号将[复核队列、详情与决定](p06-reviews.md)注册到默认应用。契约由 27 条路径、30 个操作扩展到 30 条路径、33 个操作。隔离 MySQL 9.6 后端常规回归 125 项、10 个子测试通过，Edge 35 项通过。复核页面的 5 项浏览器测试使用模拟响应。9 号接入导航后，请 11 号按[阶段补测清单](p11-acceptance.md#人工复核接入后补测)验证页面与正式 API 联动并更新覆盖率。
+
+## 二阶段集成
+
+2026-12-23，`integration/phase2` 将主线 `a03651a` 和采集分支 `9e671f8` 合并为 `877fbae`。保留两边的审计查询和批量采集说明。联调测试在此基础上改为读取本次检出的代码，避免验收时误用旧脚本。
+
+| 范围 | 集成内容 | 验证入口 |
+|---|---|---|
+| 1、6、9 号 | 管理员审计查询、复核差异与确认、正式导航及移动端返回 | [审计](p01-integration.md)、[复核](p06-reviews.md) |
+| 2、10 号 | 同来源限频、队列调度、采集页筛选恢复与断网重连 | [执行器与任务](p02-collection-tasks.md) |
+| 3、4、5、11 号 | 多片续传与预算、证据校验、导入重放、质量对账 | [批量采集](cloud-bulk.md)、[质量验收](p05-quality.md) |
+| 7、8 号 | 标题和作者联合检索、深分页、统计快照复用、关系样例 | [检索实测](p07-search.md)、[统计验收](../backend/tests/test_statistics_v2.py) |
+
+### 本地集成验收
+
+使用 Python 3.11、独立 MySQL 8.0.45、Node.js 24.15 和 Edge。在仓库根目录准备好依赖、隔离测试库与[离线样本](p05-quality.md#与-4-号二阶段导入程序联调)后执行。
+
+```powershell
+.venv/Scripts/python.exe backend/contract.py
+Push-Location backend
+../.venv/Scripts/python.exe -m pytest tests -q
+../.venv/Scripts/python.exe -m pytest tests/p05_bulk_acceptance.py -q
+Pop-Location
+$env:VITE_COLLECTION_TASKS='true'
+npm.cmd --prefix frontend run build
+.venv/Scripts/python.exe scripts/test-browser.py
+```
+
+- 接口契约一致，31 条路径、34 个操作。后端 179 项及 10 个子测试通过，保留 Starlette 对 httpx 的弃用提示。
+- 显式联调 2 项通过，含异常样例及本地 500 条真实论文。导入 50 条后续跑到 500 条，再重放并逐项核对存证、年度和主领域，OBS 由内存替身提供。
+- 前端类型检查和生产构建通过，Edge 51 项通过。真实隔离库覆盖复核列表权限与导航，复核决定页面采用模拟响应，事务写入另由后端测试验证。
+
+### 云端交接
+
+本轮未部署或启动真实采集。11 号部署前记录当前站点提交和备份状态，确保构建时开启采集任务入口。部署后按[相同检索口径](cloud-bulk.md)复测五个关键词、单并发与双并发 P95，另查公开总数、权限、存证与回退。12 月 20 日的云端基线和 7 号本地 SQL 用时均不能替代新版云端实测。关系图使用固定样例。
