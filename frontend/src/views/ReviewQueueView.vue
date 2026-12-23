@@ -20,13 +20,15 @@ const selectedId = ref(''), selected = ref<ReviewDetail | null>(null)
 const reason = ref('')
 const changesOnly = ref(false)
 const confirmation = ref<'' | 'approve' | 'reject'>('')
+const refreshRequired = ref(false)
 let commandKey = '', commandSignature = ''
 
 const pages = computed(() => Math.max(1, Math.ceil(total.value / 20)))
 const pending = computed(() => selected.value?.status === 'REVIEW_REQUIRED')
 const canApprove = computed(() => pending.value && selected.value?.approvable
-  && reason.value.trim().length >= 4 && !busy.value)
-const canReject = computed(() => pending.value && reason.value.trim().length >= 4 && !busy.value)
+  && reason.value.trim().length >= 4 && !busy.value && !refreshRequired.value)
+const canReject = computed(() => pending.value && reason.value.trim().length >= 4
+  && !busy.value && !refreshRequired.value)
 const approveLabel = computed(() => selected.value?.kind === 'CANDIDATE_DUPLICATE' ? '批准并合并来源' : '批准并发布变更')
 const differences = computed(() => selected.value ? reviewFieldDifferences(selected.value) : [])
 const visibleDifferences = computed(() => changesOnly.value
@@ -79,9 +81,13 @@ async function load(targetPage = page.value) {
     items.value = result.items
     total.value = result.total
     page.value = result.page
-    if (selectedId.value && !result.items.some(item => item.id === selectedId.value)) {
+    const latest = result.items.find(item => item.id === selectedId.value)
+    if (latest) {
+      replaceDetail(latest)
+      refreshRequired.value = false
+    } else if (selectedId.value) {
       selectedId.value = ''; selected.value = null
-      confirmation.value = ''; commandKey = commandSignature = ''
+      confirmation.value = ''; refreshRequired.value = false; commandKey = commandSignature = ''
     }
   } catch (cause) {
     fail(cause)
@@ -94,7 +100,7 @@ async function openDetail(item: ReviewDetail) {
   const client = props.client
   if (!client || busy.value) return
   if (selectedId.value === item.id) {
-    selectedId.value = ''; selected.value = null; return
+    selectedId.value = ''; selected.value = null; refreshRequired.value = false; return
   }
   selectedId.value = item.id
   selected.value = item
@@ -102,10 +108,14 @@ async function openDetail(item: ReviewDetail) {
   reason.value = ''
   changesOnly.value = false
   confirmation.value = ''
+  refreshRequired.value = false
   commandKey = commandSignature = ''
   try {
     const latest = await client.detail(item.id)
-    if (selectedId.value === item.id) replaceDetail(latest)
+    if (selectedId.value === item.id) {
+      replaceDetail(latest)
+      refreshRequired.value = false
+    }
   } catch (cause) {
     if (selectedId.value === item.id) fail(cause)
   }
@@ -119,6 +129,9 @@ function signature(decision: 'approve' | 'reject') {
 function prepareDecision(decision: 'approve' | 'reject') {
   const item = selected.value
   if (!item || !pending.value || busy.value) return
+  if (refreshRequired.value) {
+    error.value = '复核内容已经变化，请先点击“刷新”重新加载后再操作。'; return
+  }
   if (reason.value.trim().length < 4) { error.value = '请填写至少 4 个字符的复核说明。'; return }
   if (decision === 'approve' && !item.approvable) {
     error.value = '当前记录存在阻断项，不能批准；请查看原因或驳回。'; return
@@ -134,7 +147,7 @@ function cancelDecision() {
 
 async function decide(decision: 'approve' | 'reject') {
   const client = props.client, session = admin.value, item = selected.value
-  if (!client || !session || !item || !pending.value || busy.value) return
+  if (!client || !session || !item || !pending.value || busy.value || refreshRequired.value) return
   if (confirmation.value !== decision) return
   if (reason.value.trim().length < 4) { error.value = '请填写至少 4 个字符的复核说明。'; return }
   if (decision === 'approve' && !item.approvable) {
@@ -159,18 +172,25 @@ async function decide(decision: 'approve' | 'reject') {
     replaceDetail(completed)
     try {
       replaceDetail(await client.detail(receipt.id))
+      refreshRequired.value = false
     } catch {
       // 写入已经成功，详情刷新失败不能让界面误以为需要再次提交。
       notice.value += ' 详情暂未刷新，请稍后点击“刷新”查看复核记录。'
     }
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 409) {
+      // 冲突后旧确认立即失效，详情刷新成功前不允许继续操作。
+      confirmation.value = ''; commandKey = commandSignature = ''
+      refreshRequired.value = true
       try {
         const latest = await client.detail(item.id)
         replaceDetail(latest)
-        confirmation.value = ''; commandKey = commandSignature = ''
+        refreshRequired.value = false
         notice.value = '记录已经变化，页面已刷新，请核对后重新操作。'
-      } catch (retryError) { fail(retryError) }
+      } catch (retryError) {
+        if (retryError instanceof ApiError && [401, 403].includes(retryError.status)) fail(retryError)
+        else { error.value = ''; notice.value = '' }
+      }
     } else fail(cause)
   } finally {
     busy.value = false
@@ -192,7 +212,7 @@ watch([admin, () => props.client], () => {
   items.value = []; total.value = 0; page.value = 1
   selected.value = null; selectedId.value = ''
   denied.value = false; error.value = notice.value = reason.value = ''
-  changesOnly.value = false; confirmation.value = ''
+  changesOnly.value = false; confirmation.value = ''; refreshRequired.value = false
   commandKey = commandSignature = ''
   void load(1)
 }, { immediate: true })
@@ -224,6 +244,9 @@ watch([admin, () => props.client], () => {
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
+      <p v-if="refreshRequired && selected?.status === 'REVIEW_REQUIRED'" class="form-error" role="alert">
+        复核状态或版本已经变化，但最新详情未能加载。请先点击“刷新”重新读取，再重新核对并确认操作。
+      </p>
       <p v-if="loading && !items.length" class="loading" role="status">正在读取待复核记录…</p>
       <p v-else-if="!items.length && !error" class="empty">当前筛选下没有复核记录。</p>
       <div v-if="items.length" class="queue">

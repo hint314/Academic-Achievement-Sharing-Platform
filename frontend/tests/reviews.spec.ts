@@ -30,7 +30,8 @@ function review(
 
 async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
   const calls = {
-    reads: 0, commands: [] as Record<string, unknown>[], conflict: false, rejectAll: false, offline: false,
+    reads: 0, commands: [] as Record<string, unknown>[], conflict: false, rejectAll: false,
+    offline: false, pendingConflict: false, failDetailAfterConflict: false,
   }
   await page.route('**/src/main.ts', route => route.fulfill({
     contentType: 'application/javascript',
@@ -55,7 +56,13 @@ async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
     if (url.startsWith(path)) {
       if (req.method() === 'GET') {
         const detail = rows.find(row => url === path + '/' + row.id)
-        if (detail) return route.fulfill({ json: detail })
+        if (detail) {
+          if (calls.failDetailAfterConflict) {
+            calls.failDetailAfterConflict = false
+            return route.fulfill({ status: 503 })
+          }
+          return route.fulfill({ json: detail })
+        }
         return route.fulfill({ json: { items: rows, total: rows.length, page: 1, page_size: 20 } })
       }
       expect(req.headers()['x-csrf-token']).toBe('review-csrf')
@@ -67,7 +74,8 @@ async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
       expect(input.expected_version).toBe(row.version)
       expect(input.command_key).toBeTruthy()
       if (calls.conflict) {
-        Object.assign(row, { status: 'PASSED', version: '2', reviewed_by: '另一管理员' })
+        if (calls.pendingConflict) Object.assign(row, { version: '2' })
+        else Object.assign(row, { status: 'PASSED', version: '2', reviewed_by: '另一管理员' })
         return route.fulfill({ status: 409 })
       }
       const status = input.action === 'approve' ? 'PASSED' : 'REJECTED'
@@ -140,6 +148,34 @@ test('提交遇到 409 后重查详情，不自动重复写入', async ({ page }
   await expect(page.getByRole('article').locator('.badge')).toHaveText('已批准')
   await expect(page.getByRole('button', { name: '驳回并保留原版' })).toHaveCount(0)
   expect(calls.commands).toHaveLength(1)
+})
+
+test('409 后详情刷新失败时锁定操作，手动刷新后必须重新确认', async ({ page }) => {
+  const rows = [review('302', 'SOURCE_CHANGE')]
+  const calls = await openReviews(page, rows)
+  await page.getByRole('button', { name: '查看详情' }).click()
+  await page.getByLabel('复核说明').fill('核对最新版本后保留原成果')
+  calls.conflict = calls.pendingConflict = calls.failDetailAfterConflict = true
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+
+  await expect(page.getByRole('alert')).toContainText('最新详情未能加载')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '批准并发布变更' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '驳回并保留原版' })).toBeDisabled()
+  expect(calls.commands).toHaveLength(1)
+
+  calls.conflict = calls.pendingConflict = false
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('button', { name: '驳回并保留原版' })).toBeEnabled()
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('预期版本 2')
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+
+  await expect(page.getByRole('status')).toContainText('复核已驳回')
+  expect(calls.commands).toHaveLength(2)
+  expect(calls.commands[1]).toMatchObject({ expected_version: '2', action: 'reject' })
+  expect(calls.commands[1]!.command_key).not.toBe(calls.commands[0]!.command_key)
 })
 
 test('逐字段标出变化与保护字段，仅看变化项不隐藏保护提示', async ({ page }) => {
