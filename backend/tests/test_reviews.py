@@ -142,6 +142,7 @@ def test_candidate_duplicate_approval_adds_source_without_overwriting_canonical(
         assert detail['current']['title'] == detail['current']['title'].strip()
         assert detail['proposed']['title'] == '另一来源的同一论文'
         assert detail['approvable'] is True
+        assert detail['protected_fields'] == []
 
         before = admin.get('/api/statistics').json()['total']
         token = admin.headers.pop('X-CSRF-Token')
@@ -252,6 +253,9 @@ def test_source_change_approval_versions_changes_and_respects_manual_protection(
             t['achievement'].c.id == achievement_id
         ).values(manual_protections={'title': True}))
     with logged_client(app, review_admin) as admin:
+        before = admin.get(f'/api/admin/reviews/{review_id}').json()
+        assert before['protected_fields'] == ['title']
+        assert before['approvable'] is True
         response = action(admin, review_id)
         assert response.status_code == 200, response.text
         assert response.json()['status'] == 'PASSED'

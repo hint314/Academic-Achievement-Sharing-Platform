@@ -24,13 +24,14 @@ function review(
     source_url: kind === 'CANDIDATE_DUPLICATE' ? 'https://dblp.org/rec/test/1' : 'https://openalex.org/W42',
     source_revision_id: '7', created_at: '2026-12-16T10:00:00+00:00',
     reviewed_by: null, reviewed_at: null, review_reason: null,
-    approvable: true, blocking_reasons: [], ...overrides,
+    approvable: true, blocking_reasons: [], protected_fields: [], ...overrides,
   }
 }
 
 async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
   const calls = {
     reads: 0, commands: [] as Record<string, unknown>[], conflict: false, rejectAll: false,
+    offline: false, pendingConflict: false, failDetailAfterConflict: false,
   }
   await page.route('**/src/main.ts', route => route.fulfill({
     contentType: 'application/javascript',
@@ -55,7 +56,13 @@ async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
     if (url.startsWith(path)) {
       if (req.method() === 'GET') {
         const detail = rows.find(row => url === path + '/' + row.id)
-        if (detail) return route.fulfill({ json: detail })
+        if (detail) {
+          if (calls.failDetailAfterConflict) {
+            calls.failDetailAfterConflict = false
+            return route.fulfill({ status: 503 })
+          }
+          return route.fulfill({ json: detail })
+        }
         return route.fulfill({ json: { items: rows, total: rows.length, page: 1, page_size: 20 } })
       }
       expect(req.headers()['x-csrf-token']).toBe('review-csrf')
@@ -63,10 +70,12 @@ async function openReviews(page: Page, rows: ReviewDetail[], role = 'ADMIN') {
       const row = rows.find(item => item.id === id)!
       const input = req.postDataJSON()
       calls.commands.push(input)
+      if (calls.offline) return route.abort()
       expect(input.expected_version).toBe(row.version)
       expect(input.command_key).toBeTruthy()
       if (calls.conflict) {
-        Object.assign(row, { status: 'PASSED', version: '2', reviewed_by: '另一管理员' })
+        if (calls.pendingConflict) Object.assign(row, { version: '2' })
+        else Object.assign(row, { status: 'PASSED', version: '2', reviewed_by: '另一管理员' })
         return route.fulfill({ status: 409 })
       }
       const status = input.action === 'approve' ? 'PASSED' : 'REJECTED'
@@ -92,6 +101,9 @@ test('管理员批准候选重复、驳回来源变更并适配窄屏', async ({
   await expect(first).toContainText('另一来源的同一论文')
   await first.getByLabel('复核说明').fill('DOI 与规范标识一致，证据充分')
   await first.getByRole('button', { name: '批准并合并来源' }).click()
+  await expect(first.getByRole('alertdialog')).toContainText('不修改当前规范字段')
+  expect(calls.commands).toHaveLength(0)
+  await first.getByRole('button', { name: '确认批准并合并来源' }).click()
   await expect(page.getByRole('status')).toContainText('复核已批准')
   expect(calls.commands[0]).toMatchObject({
     expected_version: '1', action: 'approve', reason: 'DOI 与规范标识一致，证据充分',
@@ -103,6 +115,7 @@ test('管理员批准候选重复、驳回来源变更并适配窄屏', async ({
   await second.getByRole('button', { name: '查看详情' }).click()
   await second.getByLabel('复核说明').fill('来源变化没有足够证据，保留当前版本')
   await second.getByRole('button', { name: '驳回并保留原版' }).click()
+  await second.getByRole('button', { name: '确认驳回并保留原版' }).click()
   await expect(second).toContainText('已驳回')
   expect(calls.commands[1]).toMatchObject({ action: 'reject' })
   if (output) await page.screenshot({ path: join(output, 'reviews-desktop.png'), fullPage: true })
@@ -130,10 +143,93 @@ test('提交遇到 409 后重查详情，不自动重复写入', async ({ page }
   await page.getByLabel('复核说明').fill('核对后驳回')
   calls.conflict = true
   await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
   await expect(page.getByRole('status')).toContainText('页面已刷新')
   await expect(page.getByRole('article').locator('.badge')).toHaveText('已批准')
   await expect(page.getByRole('button', { name: '驳回并保留原版' })).toHaveCount(0)
   expect(calls.commands).toHaveLength(1)
+})
+
+test('409 后详情刷新失败时锁定操作，手动刷新后必须重新确认', async ({ page }) => {
+  const rows = [review('302', 'SOURCE_CHANGE')]
+  const calls = await openReviews(page, rows)
+  await page.getByRole('button', { name: '查看详情' }).click()
+  await page.getByLabel('复核说明').fill('核对最新版本后保留原成果')
+  calls.conflict = calls.pendingConflict = calls.failDetailAfterConflict = true
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+
+  await expect(page.getByRole('alert')).toContainText('最新详情未能加载')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '批准并发布变更' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '驳回并保留原版' })).toBeDisabled()
+  expect(calls.commands).toHaveLength(1)
+
+  calls.conflict = calls.pendingConflict = false
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('button', { name: '驳回并保留原版' })).toBeEnabled()
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('预期版本 2')
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+
+  await expect(page.getByRole('status')).toContainText('复核已驳回')
+  expect(calls.commands).toHaveLength(2)
+  expect(calls.commands[1]).toMatchObject({ expected_version: '2', action: 'reject' })
+  expect(calls.commands[1]!.command_key).not.toBe(calls.commands[0]!.command_key)
+})
+
+test('逐字段标出变化与保护字段，仅看变化项不隐藏保护提示', async ({ page }) => {
+  const rows = [review('601', 'SOURCE_CHANGE', 'REVIEW_REQUIRED', {
+    proposed: { title: '来源更新后的题名', year: 2025 },
+    protected_fields: ['title', 'year'],
+  })]
+  const calls = await openReviews(page, rows)
+  await page.getByRole('button', { name: '查看详情' }).click()
+  const title = page.locator('[aria-label="字段差异 题名"]')
+  const year = page.locator('[aria-label="字段差异 年份"]')
+  await expect(title).toContainText('当前已发布题名')
+  await expect(title).toContainText('来源更新后的题名')
+  await expect(title).toContainText('受保护 · 不应用')
+  await expect(title).toHaveClass(/changed/)
+  await expect(year.locator('.before')).toHaveText('2025')
+  await expect(year.locator('.after')).toHaveText('2025')
+  await page.getByRole('checkbox', { name: '仅看变化项' }).check()
+  await expect(title).toBeVisible()
+  await expect(year).toHaveCount(0)
+
+  await page.getByLabel('复核说明').fill('题名受人工保护，本次仅确认来源修订')
+  await page.getByRole('button', { name: '批准并发布变更' }).click()
+  const confirm = page.getByRole('alertdialog')
+  await expect(confirm).toContainText('没有会应用的字段变化')
+  await expect(confirm).toContainText('受人工保护，批准后不会覆盖')
+  await expect(confirm).toContainText('题名：当前已发布题名 → 来源更新后的题名')
+  if (output) await page.screenshot({ path: join(output, 'reviews-diff-confirm-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  if (output) await page.screenshot({ path: join(output, 'reviews-diff-confirm-mobile.png'), fullPage: true })
+  await confirm.getByRole('button', { name: '取消' }).click()
+  expect(calls.commands).toHaveLength(0)
+})
+
+test('取消不发请求，网络失败后同一确认使用原命令键重放', async ({ page }) => {
+  const rows = [review('602', 'SOURCE_CHANGE')]
+  const calls = await openReviews(page, rows)
+  await page.getByRole('button', { name: '查看详情' }).click()
+  await page.getByLabel('复核说明').fill('证据不足，保留当前成果版本')
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+  expect(calls.commands).toHaveLength(0)
+
+  calls.offline = true
+  await page.getByRole('button', { name: '驳回并保留原版' }).click()
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+  await expect(page.getByRole('alert')).toContainText('请求失败')
+  expect(calls.commands).toHaveLength(1)
+  calls.offline = false
+  await page.getByRole('button', { name: '确认驳回并保留原版' }).click()
+  await expect(page.getByRole('status')).toContainText('复核已驳回')
+  expect(calls.commands).toHaveLength(2)
+  expect(calls.commands[1]!.command_key).toBe(calls.commands[0]!.command_key)
 })
 
 test('普通账号不能读取复核记录', async ({ page }) => {

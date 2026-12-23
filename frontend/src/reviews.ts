@@ -66,6 +66,44 @@ export interface ReviewDetail {
   review_reason: string | null
   approvable: boolean
   blocking_reasons: string[]
+  protected_fields: string[]
+}
+
+export type ReviewField = 'title' | 'year'
+export type ReviewFieldValue = string | number | null
+
+export interface ReviewFieldDifference {
+  field: ReviewField
+  label: string
+  before: ReviewFieldValue
+  after: ReviewFieldValue
+  changed: boolean
+  protected: boolean
+  will_apply: boolean
+}
+
+function fieldValue(value: unknown): ReviewFieldValue {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'string' || typeof value === 'number') return value
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+export function reviewFieldDifferences(review: ReviewDetail): ReviewFieldDifference[] {
+  const definitions: { field: ReviewField; label: string; current: unknown }[] = [
+    { field: 'title', label: '题名', current: review.current?.title },
+    { field: 'year', label: '年份', current: review.current?.year },
+  ]
+  return definitions.filter(item => Object.hasOwn(review.proposed, item.field)).map(item => {
+    const before = fieldValue(item.current)
+    const after = fieldValue(review.proposed[item.field])
+    const changed = !Object.is(before, after)
+    const protectedField = review.protected_fields.includes(item.field)
+    return {
+      field: item.field, label: item.label, before, after, changed, protected: protectedField,
+      // 候选重复只增加来源映射；来源变更才可能修改规范字段。
+      will_apply: review.kind === 'SOURCE_CHANGE' && review.approvable && changed && !protectedField,
+    }
+  })
 }
 
 export interface ReviewPage {

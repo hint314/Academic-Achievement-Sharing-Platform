@@ -1672,6 +1672,13 @@
             "title": "Proposed",
             "type": "object"
           },
+          "protected_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Protected Fields",
+            "type": "array"
+          },
           "review_reason": {
             "anyOf": [
               {
@@ -1767,7 +1774,8 @@
           "reviewed_at",
           "review_reason",
           "approvable",
-          "blocking_reasons"
+          "blocking_reasons",
+          "protected_fields"
         ],
         "title": "ReviewDetail",
         "type": "object"
