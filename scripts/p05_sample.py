@@ -28,9 +28,41 @@ def make_sample(directory):
         paper(16, publication_year=None),
         paper(17, publication_date='2024-02-29'),
     ]
+    write_sample(directory, rows, 'p05-synthetic-001')
+
+
+def make_stage2_sample(directory):
+    """从仓库样例的首行复制基础字段，固定异常位置供二阶段验收。"""
+    source = Path(__file__).resolve().parents[1] / 'docs/examples/records.jsonl'
+    base = json.loads(source.read_bytes().splitlines()[0])
+    author = {'author': {'id': 'https://openalex.org/A501', 'display_name': '模拟作者'}}
+    namesake = {'author': {'id': 'https://openalex.org/A502', 'display_name': '模拟作者'}}
+    topic = base['primary_topic']
+
+    def paper(n, **changes):
+        return {**base, 'id': f'https://openalex.org/W995200000000{n:03d}',
+                'authorships': [author], **changes}
+
+    rows = [
+        paper(1, authorships=[author, namesake]),
+        paper(2, title=None),
+        paper(3, publication_year=None, authorships=[]),
+        paper(4, publication_date='2025-02-29'),
+        paper(5, authorships=[author, author, author]),
+        paper(6, primary_topic=None),
+        paper(7, primary_topic={**topic, 'field': topic}),
+        paper(8, title=' ', publication_year=1899, authorships=[author, author]),
+        b'{"broken":',
+        paper(10, publication_year=None, publication_date='2024-02-29',
+              primary_topic={**topic, 'id': 'https://openalex.org/T9950000002'}),
+    ]
+    write_sample(directory, rows, 'p05-stage2-001')
+
+
+def write_sample(directory, rows, batch_id):
     payload = b''.join((row if isinstance(row, bytes) else json.dumps(
         row, ensure_ascii=False, sort_keys=True).encode()) + b'\n' for row in rows)
-    manifest = {'batch_id': 'p05-synthetic-001', 'source': 'openalex', 'achievement_type': 'paper',
+    manifest = {'batch_id': batch_id, 'source': 'openalex', 'achievement_type': 'paper',
                 'acquired_at': '2026-12-16T08:00:00+08:00', 'count': len(rows), 'synthetic': True,
                 'license_basis': '自造验收数据，仅供隔离测试', 'file': 'records.jsonl',
                 'sha256': hashlib.sha256(payload).hexdigest()}
@@ -42,4 +74,6 @@ def make_sample(directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    make_sample(parser.parse_args().directory)
+    parser.add_argument('--stage2', action='store_true', help='生成二阶段固定质量分析样本')
+    args = parser.parse_args()
+    (make_stage2_sample if args.stage2 else make_sample)(args.directory)
