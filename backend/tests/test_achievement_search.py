@@ -60,6 +60,9 @@ def test_combined_search_filters_and_visibility(client, work):
     assert both_fields['total'] == 3
     assert [item['title'] for item in both_fields['items']] == ['图检索一', '图检索二', '图检索四']
 
+    past_end = client.get(path, params={**query, 'page': 10000}).json()
+    assert past_end == {'items': [], 'total': 2, 'page': 10000, 'page_size': 1}
+
     empty = client.get(path, params={**query, 'year': 2020})
     assert empty.status_code == 200
     assert empty.json() == {'items': [], 'total': 0, 'page': 1, 'page_size': 1}
@@ -110,6 +113,19 @@ def test_author_literal_search_sorting_and_hidden_versions(client, work):
     literal = client.get(path, params={'q': '%_标记'}).json()
     assert literal['total'] == 3
     assert client.get(path, params={'q': "%' OR 1=1 --"}).json()['total'] == 0
+
+    # 单条成果可同时命中标题和多个作者，另保留仅命中其中一条路径的成果。
+    with db.engine().begin() as connection:
+        connection.execute(update(achievement).where(
+            achievement.c.id == ids['p07边界样本 1 %_标记']
+        ).values(title='p07同名作者 双重命中'))
+    title_only = dict(work, id=work['id'] + '6', title='p07同名作者 仅标题')
+    assert ingest(title_only) == 'published'
+    combined = client.get(path, params={'q': 'p07同名作者'}).json()
+    assert combined['total'] == 4
+    assert {item['title'] for item in combined['items']} == {
+        'p07边界样本 0 %_标记', 'p07同名作者 双重命中', 'p07边界样本 2 %_标记', 'p07同名作者 仅标题',
+    }
 
 
 def test_year_order_preserves_matching_set(client, work):
