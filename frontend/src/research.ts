@@ -18,7 +18,15 @@ export const accessNames: Record<string, string> = {
   OPEN: '开放获取', CLOSED: '非开放获取', UNKNOWN: '开放状态未知',
 }
 
+// 查询条件可包含重复的领域编号。只在公开页面之间传递检索页支持的参数。
+export function searchQuery(query: LocationQuery) {
+  const filters: LocationQuery = {}
+  for (const key of ['q', 'achievement_type', 'field_id', 'year', 'open_access', 'sort', 'page']) {
+    if (query[key] !== undefined) filters[key] = query[key]
+  }
+  return filters
+}
+
 export function detailLink(item: Achievement, query: LocationQuery) {
-  const { from: _from, ...filters } = query
-  return { name: 'detail', params: { id: item.id }, query: filters }
+  return { name: 'detail', params: { id: item.id }, query: searchQuery(query) }
 }

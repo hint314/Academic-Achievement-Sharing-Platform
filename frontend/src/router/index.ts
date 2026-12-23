@@ -1,12 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import DiscoveryView from '../views/DiscoveryView.vue'
 import { collectionTasksApi } from '../collectionTasks'
+import { reviewsApi } from '../reviews'
 import ResearchView from '../views/ResearchView.vue'
 import { auth, refreshIdentity } from '../auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  scrollBehavior(_to, _from, saved) { return saved ?? { top: 0 } },
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved
+    if (to.name === 'scholar' && to.path === from.path) return false
+    return { top: 0 }
+  },
   routes: [
     { path: '/', name: 'search', component: DiscoveryView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
@@ -17,6 +22,12 @@ const router = createRouter({
     { path: '/register', name: 'register', component: () => import('../views/AuthView.vue') },
     { path: '/account', name: 'account', component: () => import('../views/AccountView.vue'), meta: { requiresAuth: true } },
     { path: '/account/portals/:id', name: 'portal-access', component: () => import('../views/PortalAccessView.vue'), meta: { requiresAuth: true } },
+    {
+      path: '/admin/reviews', name: 'admin-reviews',
+      component: () => import('../views/ReviewQueueView.vue'),
+      meta: { requiresAuth: true, adminOnly: true },
+      props: { client: reviewsApi },
+    },
     { path: '/admin/accounts', name: 'admin-accounts', component: () => import('../views/AdminAccountsView.vue'), meta: { requiresAuth: true, adminOnly: true } },
     { path: '/claims', name: 'my-claims', component: () => import('../views/ClaimListView.vue'), meta: { requiresAuth: true } },
     { path: '/claims/:id', name: 'my-claim', component: () => import('../views/ClaimDetailView.vue'), meta: { requiresAuth: true } },

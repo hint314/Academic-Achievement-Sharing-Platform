@@ -2,11 +2,21 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { detailNames, typeNames, type Detail } from '../api'
-import { accessNames, publicUrl, updated } from '../research'
+import { accessNames, publicUrl, searchQuery, updated } from '../research'
 
 const props = defineProps<{ detail: Detail }>()
 const route = useRoute()
 const copyStatus = ref('')
+const sourcePanel = ref<HTMLElement>()
+const sources = computed(() => props.detail.sources.map(source => {
+  const href = publicUrl(source.url)
+  const url = href ? new URL(href) : null
+  return { ...source, href, location: url ? url.host + url.pathname : '' }
+}))
+function showSources() {
+  sourcePanel.value?.focus({ preventScroll: true })
+  sourcePanel.value?.scrollIntoView({ block: 'start' })
+}
 
 // 只展示已约定的公开元数据，避免新加的内部字段被自动渲染。
 const fields = computed(() => Object.entries(detailNames).flatMap(([key, label]) => {
@@ -43,14 +53,18 @@ async function copyCitation() {
         <span v-if="detail.synthetic">模拟数据</span>
       </div>
       <h1>{{ detail.title }}</h1>
+      <p v-if="detail.authors.length" class="author-hint">关联学者 · 点击姓名查看门户</p>
       <div class="author-list" aria-label="关联学者">
         <RouterLink v-for="author in detail.authors" :key="author.id"
-          :to="{ name: 'scholar', params: { id: author.id }, query: { ...route.query, from: detail.id } }">
+          :to="{ name: 'scholar', params: { id: author.id }, query: { ...searchQuery(route.query), from: detail.id } }">
           {{ author.name }}
         </RouterLink>
         <span v-if="!detail.authors.length">暂无关联学者</span>
       </div>
       <div class="edition">
+        <button class="source-jump" aria-controls="record-sources" @click="showSources">
+          查看来源（{{ sources.length }}）<span aria-hidden="true">↓</span>
+        </button>
         <span>公开版本 <b>v{{ detail.version }}</b></span>
         <span>数据更新时间 <time :datetime="detail.updated_at">{{ updated(detail.updated_at) }}</time></span>
       </div>
@@ -75,16 +89,17 @@ async function copyCitation() {
         <small role="status">{{ copyStatus }}</small>
       </section>
     </article>
-    <aside class="provenance">
-      <h2>来源与追溯</h2>
-      <section v-for="(source, index) in detail.sources" :key="index">
-        <a v-if="publicUrl(source.url)" :href="publicUrl(source.url)" target="_blank" rel="noopener noreferrer">
-          {{ source.name }} <span aria-hidden="true">↗</span>
+    <aside ref="sourcePanel" id="record-sources" class="provenance" tabindex="-1" aria-labelledby="sources-title">
+      <h2 id="sources-title">来源与追溯</h2>
+      <section v-for="(source, index) in sources" :key="index">
+        <a v-if="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">
+          {{ source.name.trim() || '未命名来源' }} <span aria-hidden="true">↗</span>
         </a>
-        <template v-else><strong>{{ source.name }}</strong><p>暂无可用来源链接</p></template>
+        <template v-else><strong>{{ source.name.trim() || '未命名来源' }}</strong><p>暂无可用来源链接</p></template>
+        <p v-if="source.location" class="source-location">{{ source.location }}</p>
         <p>获取于 <time :datetime="source.ingested_at">{{ updated(source.ingested_at) }}</time></p>
       </section>
-      <p v-if="!detail.sources.length">暂无公开来源</p>
+      <p v-if="!sources.length">暂无公开来源</p>
     </aside>
   </div>
 </template>

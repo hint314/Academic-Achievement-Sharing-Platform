@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { auth, signOut } from './auth'
+import { searchQuery } from './research'
 import './style.css'
 
 const router = useRouter()
+const route = useRoute()
+const viewingRecord = computed(() => route.name === 'detail' || route.name === 'scholar')
+const discovery = computed(() => viewingRecord.value ? { name: 'search', query: searchQuery(route.query) } : '/')
 const collectionEnabled = router.hasRoute('admin-collection-tasks')
 const leaving = ref(false), logoutError = ref('')
 async function logout() {
@@ -18,14 +22,15 @@ async function logout() {
 
 <template>
   <header class="site-header">
-    <RouterLink to="/" class="brand" aria-label="AASP 学术成果分享平台">
+    <RouterLink :to="discovery" class="brand" aria-label="AASP 学术成果分享平台">
       <span>知源<small>AASP · ACADEMIC INDEX</small></span>
     </RouterLink>
     <nav aria-label="主导航">
-      <RouterLink to="/" :class="{ current: ['detail', 'scholar'].includes(String($route.name)) }">成果发现</RouterLink>
+      <RouterLink :to="discovery" :class="{ current: viewingRecord }">成果发现</RouterLink>
       <RouterLink to="/overview">数据概览</RouterLink>
       <template v-if="auth.session?.account.role === 'ADMIN'">
         <RouterLink v-if="collectionEnabled" to="/admin/collection-tasks">采集任务</RouterLink>
+        <RouterLink to="/admin/reviews">成果复核</RouterLink>
         <RouterLink to="/admin/accounts">账号管理</RouterLink>
         <RouterLink to="/admin/claims">认领审核</RouterLink>
       </template>

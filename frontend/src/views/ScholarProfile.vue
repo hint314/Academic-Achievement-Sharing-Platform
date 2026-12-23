@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type PublicScholar } from '../api'
 import { auth, type PortalGrant } from '../auth'
-import { accessNames, detailLink, publicUrl } from '../research'
+import { accessNames, publicUrl, searchQuery } from '../research'
 
 const props = defineProps<{ person: PublicScholar }>()
 const route = useRoute()
-const kind = ref('')
+const router = useRouter()
+const kind = computed(() => {
+  const value = route.query.portal_type
+  return typeof value === 'string' && Object.hasOwn(typeNames, value) ? value : ''
+})
+function selectKind(value: string) {
+  router.replace({ query: { ...route.query, portal_type: value || undefined } })
+}
+const detailQuery = computed(() => ({
+  ...searchQuery(route.query), from: props.person.id, portal_type: kind.value || undefined,
+}))
 const authorized = ref(false)
 const categories = computed(() => Object.entries(typeNames).map(([key, label]) => ({
   key, label, count: props.person.items.filter(item => item.achievement_type === key).length,
@@ -38,9 +48,9 @@ onMounted(async () => {
     <RouterLink v-else-if="authorized" :to="'/account/portals/' + person.portal_id" class="secondary-button">维护门户</RouterLink>
   </header>
   <div class="category-strip" role="group" aria-label="按成果类型筛选">
-    <button :aria-pressed="!kind" @click="kind = ''"><b>{{ person.items.length }}</b>公开成果</button>
+    <button :aria-pressed="!kind" @click="selectKind('')"><b>{{ person.items.length }}</b>公开成果</button>
     <button v-for="entry in categories" :key="entry.key" :aria-pressed="kind === entry.key"
-      @click="kind = entry.key"><b>{{ entry.count }}</b>{{ entry.label }}</button>
+      @click="selectKind(entry.key)"><b>{{ entry.count }}</b>{{ entry.label }}</button>
   </div>
   <div class="record-grid">
     <section aria-label="学者成果">
@@ -51,7 +61,7 @@ onMounted(async () => {
           <span>{{ item.year ?? '年份未知' }}</span><span>{{ accessNames[item.open_access_status] }}</span>
           <span v-if="item.synthetic">模拟数据</span>
         </div>
-        <h2><RouterLink :to="detailLink(item, route.query)">{{ item.title }}</RouterLink></h2>
+        <h2><RouterLink :to="{ name: 'detail', params: { id: item.id }, query: detailQuery }">{{ item.title }}</RouterLink></h2>
       </article>
       <p v-if="!results.length" class="empty" role="status">暂无{{ kind ? '该类型的' : '' }}公开成果</p>
     </section>
