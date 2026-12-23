@@ -4,6 +4,8 @@
 
 ## OpenAlex 论文
 
+2026-12-20 云端试采新增 [OpenAlex 官方公开快照](https://help.openalex.org/tutorials/download-the-snapshot/) 入口。采集范围为 CC0 论文元数据，使用公开 S3 分片，按来源和 DOI 选择增量，不下载全文。快照版本、分片、选取偏差与复验方式见[云端批次说明](cloud-bulk.md)。下述 API 认证描述适用于小批在线模式。
+
 元数据采用CC0。使用官方API，仅保留公开作品、作者、机构、时间及分类字段。当前官方认证文档说明少量免密钥调用可用，扩大使用需要配置个人密钥和预算。代码从环境变量OPENALEX_API_KEY读取密钥。
 
 本机通过VPN访问作品搜索接口遇到429，未继续重试；单作品接口访问成功。首条运行样本为官方文档示例W2741809807，对应The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles。通过单作品接口获取，保存原始引用、来源和处理结果。无需下载全文。

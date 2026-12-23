@@ -68,6 +68,10 @@ npm.cmd --prefix frontend ci
 
 登录管理员账号后调用 `GET /api/admin/audit-logs`，可按时间、操作者 ID 和操作结果分页筛选。[请求示例和迁移验证](docs/p01-integration.md#二阶段管理员审计查询)列出了返回字段和复验步骤。
 
+## 云端批量采集
+
+使用 [OpenAlex 快照采集与容量验收](docs/cloud-bulk.md) 在独立进程中分批筛选论文、上传私有 OBS 并写入 MySQL。适用于批量新增，沿用质量校验和公开判断。此入口与管理员的小批在线任务独立，默认不会自动运行。
+
 ## 管理员采集任务
 
 启动前在 PowerShell 设置 `$env:VITE_COLLECTION_TASKS='true'`，然后按上文启动项目。已运行的前端需重启才能加载开关。管理员登录后进入“采集任务”。默认后端已提供来源、任务列表、创建、详情及四个控制操作。空库需先[登记获准的来源](docs/p02-collection-tasks.md#接入与运行)。
