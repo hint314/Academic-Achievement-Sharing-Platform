@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { searchQuery } from '../research'
 import { ApiError, get, type Detail, type PublicScholar } from '../api'
 import AchievementDetail from './AchievementDetail.vue'
 import ScholarProfile from './ScholarProfile.vue'
@@ -10,14 +11,12 @@ const detail = ref<Detail>()
 const person = ref<PublicScholar>()
 const error = ref('')
 const retry = ref(0)
-const search = computed(() => {
-  const { from: _from, ...query } = route.query
-  return { name: 'search', query }
-})
+const search = computed(() => ({ name: 'search', query: searchQuery(route.query) }))
 const previous = computed(() => {
   const id = route.query.from
-  if (route.name === 'scholar' && typeof id === 'string' && /^\d+$/.test(id))
-    return { name: 'detail', params: { id }, query: search.value.query }
+  if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) return
+  if (route.name === 'scholar') return { name: 'detail', params: { id }, query: search.value.query }
+  return { name: 'scholar', params: { id }, query: { ...search.value.query, portal_type: route.query.portal_type } }
 })
 
 watch([() => route.name, () => route.params.id, retry], async ([name, id], _, onCleanup) => {
@@ -46,12 +45,13 @@ watch([() => route.name, () => route.params.id, retry], async ([name, id], _, on
 
 <template>
   <div class="research">
-    <div class="trail" :class="{ fresco: route.name === 'detail' }">
-      <RouterLink :to="search" aria-label="返回成果发现">成果发现</RouterLink>
+    <div role="navigation" aria-label="页面路径" class="trail" :class="{ fresco: route.name === 'detail' }">
+      <RouterLink :to="search" aria-label="返回成果发现"><span aria-hidden="true">‹</span> 返回检索</RouterLink>
       <template v-if="previous">
-        <span>›</span><RouterLink :to="previous">成果详情</RouterLink>
+        <span aria-hidden="true">/</span>
+        <RouterLink :to="previous">{{ previous.name === 'detail' ? '返回成果详情' : '返回学者门户' }}</RouterLink>
       </template>
-      <span>›</span>{{ route.name === 'detail' ? '成果详情' : '学者门户' }}
+      <span aria-hidden="true">/</span>{{ route.name === 'detail' ? '成果详情' : '学者门户' }}
     </div>
     <div v-if="error" class="error" role="alert">
       {{ error }} <button class="secondary-button" @click="retry++">重试</button>

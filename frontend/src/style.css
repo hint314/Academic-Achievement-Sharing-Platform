@@ -177,12 +177,12 @@ nav { flex-wrap: wrap; }
 .provenance .stat-row { border-color: var(--line); }
 .provenance .arrow { margin-top: 15px; }
 .trail { display: flex; align-items: center; gap: 12px; font-size: 13px; margin-bottom: 22px; }
-.trail a { padding: 8px 0; }
+.trail a { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; padding: 8px 0; }
 .trail span { color: #b3905e; }
 .trail.fresco { padding: 24px 3%; }
 .paper-sheet { border: 1px solid var(--line); border-top-color: #9d805a; padding: clamp(22px, 3vw, 36px); background: #faf8f1; box-shadow: 0 8px 24px #4d351009; }
 .paper-sheet h1 { margin: 14px 0 10px; }
-.author-list a { color: #315b56; padding: 7px 0; text-decoration: underline; text-decoration-color: #bac5ba; text-underline-offset: 4px; }
+.author-list a { display: inline-flex; align-items: center; min-height: 44px; min-width: 0; color: #315b56; padding: 7px 0; text-decoration: underline; text-decoration-color: #bac5ba; text-underline-offset: 4px; }
 .edition { margin: 18px 0; padding: 14px 0; border-block: 1px solid var(--line); }
 .paper-sheet h2 { margin: 26px 0 10px; }
 .paper-sheet p { line-height: 1.9; }
@@ -205,12 +205,13 @@ nav { flex-wrap: wrap; }
 
 @media (max-width: 760px) {
   .site-header { gap: 8px 12px; padding: 14px 18px 0; }
-  .site-header nav { order: 3; width: 100%; gap: 4px 16px; }
+  .site-header nav { order: 3; width: 100%; gap: 0 14px; }
+  .site-header nav a { min-height: 44px; }
+  .site-header nav:has(a:nth-child(6)) { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
   .site-header .account-nav { width: auto; gap: 12px; }
   .account-link { max-width: 28vw; }
   .record-grid { grid-template-columns: minmax(0, 1fr); }
   .trail { margin-bottom: 14px; }
-  .trail.fresco { padding: 14px 18px; }
   .discovery .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 24px; }
   .discovery .filters :is(input, select) { width: 100%; min-width: 0; }
   .search-form input { padding: 0 6px; font-size: 14px; }
@@ -222,4 +223,21 @@ nav { flex-wrap: wrap; }
   .category-strip { margin: 16px 0 24px; }
   .category-strip button { font-size: 12px; padding: 12px 0; text-align: center; }
   .category-strip b { font-size: 22px; }
+}
+
+/* 详情与门户共用返回路径，手机端在长页面中仍可直接返回。 */
+.trail a span { color: inherit; font: 24px/1 Georgia, serif; }
+.paper-sheet .author-hint { margin-top: 20px; color: #665e50; font-size: 13px; }
+.source-jump { color: #315b56; padding: 7px 12px; background: #eef0e6; border: 1px solid #b9c3b1; border-radius: 3px; }
+#record-sources { scroll-margin-top: 80px; }
+#record-sources:focus-visible { outline: 2px solid #b58142; outline-offset: 5px; }
+#record-sources a { max-width: 100%; min-height: 44px; }
+.source-location { font-family: ui-monospace, monospace; }
+@media (max-width: 760px) {
+  .research .trail {
+    position: sticky; top: 0; z-index: 1; background-color: #f4f1e8;
+    border-bottom: 1px solid var(--line); padding: 5px 10px; gap: 8px; flex-wrap: wrap;
+  }
+  .research .trail.fresco { background-color: #30352b; }
+  .source-jump { min-height: 44px; }
 }
