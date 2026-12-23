@@ -2,7 +2,76 @@
 
 清洗规则为 `paper-quality-v1`。5 号读取 3 号的原始批次副本与 4 号的入库回执，按批次和原始行号对账。2026-12-18 已完成 500 条真实论文元数据的本地联调，另外保留 17 行模拟数据覆盖异常情况。
 
-## 命令行演示
+## 第二阶段 · 独立质量分析
+
+在仓库根目录用 Python 3.11 运行。演示只依赖标准库，使用[仓库样例](examples/records.jsonl)首行的副本生成固定输入，无需联网或连接数据库。
+
+```powershell
+.venv/Scripts/python.exe scripts/p05_demo.py --stage2
+```
+
+打开终端最后列出的 `quality-analysis.md` 查看异常行、问题码计数、年度及主领域完整分布。`summary.json` 中的 `analysis` 汇总所有批次，`batches` 提供批次号与目录的对应关系。每个批次的 `analysis.jsonl` 按原始物理行记录分析结果，`analysis.json` 保存计数、批次号和输入摘要。单批运行 `app.quality` 也会生成这两个文件。
+
+### 统计口径
+
+- `paper-quality-v1` 决定原清洗状态和导入对账。`paper-analysis-v2` 复用这些问题码并增加离线提示。第 5 行虽然通过清洗，仍能定位到重复作者。提示不会自动删除署名、合并学者或改变发布规则。
+- 同一篇内按去除首尾空白的非空来源作者 ID 识别重复，记 `DUPLICATE_AUTHOR`。同名不同 ID、跨篇重复署名均不计。作者列表缺失或为空记 `AUTHORS_MISSING`，列表中作者缺 ID 或姓名记 `AUTHOR_INCOMPLETE`，缺 ID 时不按姓名猜测身份。
+- 年度采用清洗后的出版年，支持从合法日期提取。缺年份且无可用日期记 `YEAR_MISSING`，年份或日期有误归入 `INVALID`。主领域沿用清洗结果的 `classification.primary`（OpenAlex 的主主题编码或 `DBLP:CS`）。缺主题归入 `UNKNOWN`，给出主题但分类无效时补充 `CLASSIFICATION_INVALID`。
+- 每个原始行在清洗状态、年度、主领域中各计一次。缺失、异常和拒绝行分别使用 `UNKNOWN`、`INVALID`、`REJECTED` 补齐分布。拒绝行不再推断作者和分类。每种问题码按涉及的行数汇总，一行可以有多个问题。`affected + unaffected` 等于输入行数。
+
+### 固定样本预期
+
+| 原行号 | 输入特征 | 清洗状态 | 问题码及分析提示 |
+|---|---|---|---|
+| 1 | 两位作者同名、ID 不同 | PASSED | 无 |
+| 2 | 缺标题 | ISOLATED | TITLE_MISSING |
+| 3 | 缺年份、空作者列表 | PASSED | AUTHORS_MISSING、YEAR_MISSING |
+| 4 | 2025-02-29 | ISOLATED | DATE_INVALID |
+| 5 | 同一作者 ID 出现三次 | PASSED | DUPLICATE_AUTHOR，仅计一次 |
+| 6 | 缺主题 | REVIEW_REQUIRED | CLASSIFICATION_REQUIRED |
+| 7 | 上级与主题使用相同编码 | REVIEW_REQUIRED | CLASSIFICATION_REQUIRED、CLASSIFICATION_INVALID |
+| 8 | 空标题、年份 1899、重复作者 | ISOLATED | DATE_INVALID、DUPLICATE_AUTHOR、TITLE_MISSING |
+| 9 | 损坏的 JSON | REJECTED | INVALID_JSON |
+| 10 | 仅给出合法闰日 2024-02-29 | PASSED | 无，年度计入 2024 |
+
+共 10 行，8 行含问题或提示，2 行无异常。年度为 2025 年 5 行、2024 年 1 行、无效 2 行、缺失 1 行、拒绝 1 行。主领域为 `OA:T9900000001` 6 行、`OA:T9950000002` 1 行，缺失、无效、拒绝各 1 行。
+
+### 复验与兼容
+
+在 `backend` 目录执行以下命令。第二条使用项目隔离 MySQL 测试环境。
+
+```powershell
+../.venv/Scripts/python.exe -m unittest discover -s tests -p "test_quality*.py"
+../.venv/Scripts/python.exe -m pytest tests/test_quality_import.py -q
+```
+
+不带 `--stage2` 时保留第一阶段 17 行样本。该样本未填作者，新增提示不会改变四类清洗计数。真实数据按下文使用 `--input` 和可选的 `--receipts`，无需附加 `--stage2`。
+
+本地用 10 批 500 条 OpenAlex 论文在新隔离库复验，首轮 500 行 MATCH，重放 500 行 UNCHANGED。独立读取输入得到 51 个年度和 399 个主领域编码，两项分布各合计 500 行，逐项与报告一致。两轮 Markdown、逐行分析和批次分析汇总逐字节相同。预筛选后的 500 行未检出问题或新增提示，异常覆盖另见固定样本。
+
+### 与 4 号二阶段导入程序联调
+
+使用 [PR #21](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pull/21) 合入采集分支后的 `9e671f8`。以下命令从仓库根目录执行，首次将指定脚本导出到 Git 忽略的 `runtime/`。使用本地隔离 MySQL、内存对象存储和[显式验收用例](../backend/tests/p05_bulk_acceptance.py)，无需云端凭据。真实样本测试需要按下文准备 `runtime/p05-real/input` 和 `runtime/openalex-cache`，仅验证模拟数据时可在最后一条命令追加 `-k quality_findings`。
+
+```powershell
+git fetch origin feat/p11-cloud-bulk
+New-Item -ItemType Directory -Force -Path runtime/p05-v2 | Out-Null
+git archive --format=zip -o runtime/p05-v2/p04-9e671f8.zip 9e671f8 scripts/cloud_collect.py scripts/openalex_publish.py scripts/verify_cloud.py scripts/fetch_snapshot.py backend/tests/test_cloud_collect.py
+Expand-Archive -LiteralPath runtime/p05-v2/p04-9e671f8.zip -DestinationPath runtime/p05-v2/p04-9e671f8
+Set-Location backend
+../.venv/Scripts/python.exe -X utf8 -m pytest tests/p05_bulk_acceptance.py -q
+```
+
+复跑时可复用已导出的目录。2026-12-23 本地验收结果如下。
+
+| 输入 | 核对方式 | 结果 |
+|---|---|---|
+| 6 行模拟数据 | 首批写入 2 行后续跑，完成后再重放 | 5 号在第 3、4 行检出重复作者和非法日期。4 号筛除这两行并识别第 5 行跨批重复来源，仅第 1、2、6 行入库，存证行号相符 |
+| 500 条真实论文 | 先导入 50 条，续跑至 500 条，再重放并核对数据库 | 共 10 批、500 条，未重复新增，证据摘要和行号通过核验，51 个年度、399 个主领域的计数与报告逐项一致 |
+
+模拟场景中的第 5 行是不同论文记录间的来源去重，归 4 号处理。5 号只分析单篇内的重复署名。真实联调按批次顺序拼成本地输入流，存证行号按该流从 1 计数，质量明细仍按批次和批内原行号定位。原始快照及输入文件不变。
+
+## 第一阶段命令行演示
 
 在仓库根目录用 PowerShell 运行。默认用 Python 3.11 标准库生成一批 17 行模拟数据，随后运行清洗，不需要联网、启动服务或配置 MySQL。
 
@@ -152,6 +221,8 @@ Set-Location ..
 | `cleaned.jsonl` | 每个可解析的记录对象对应一行，含批次、原行号、质量状态、清洗字段和分类依据。待复核或隔离的数据只供内部核对 |
 | `issues.jsonl` | 每个输入行对应一行，含 `batch_id`、`line`、可用的 `external_id`、`status`、`issues` 和变更字段名。通过行的问题列表为空 |
 | `quality-report.json` | 来源、批次、模拟标志、文件摘要、规则版本、校验基准年、总行数、各状态行数及各问题码涉及的行数 |
+| `analysis.jsonl` | 原行号、清洗状态、问题与提示、年度和主领域分组，不输出姓名及作者 ID |
+| `analysis.json` | 分析版本、批次来源、文件摘要、状态与分析计数、完整年度和主领域分布 |
 | `reconciliation.json` | 仅提供 4 号报告时生成，保留双方状态、问题码、对账分类、导入运行编号与汇总 |
 
 每行只计一个状态，优先级为拒绝（REJECTED）、隔离（ISOLATED）、待复核（REVIEW_REQUIRED）、通过（PASSED）。四项之和等于清单行数。一行可记多个问题，按问题码汇总时同一行同一码只计一次。

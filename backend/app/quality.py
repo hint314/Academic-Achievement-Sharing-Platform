@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from .quality_analysis import Analysis
 from .quality_reconcile import reconcile
 
 RULE_VERSION = 'paper-quality-v1'
@@ -307,6 +308,7 @@ def run_batch(path, output, reference_year, import_report=None):
     context = {key: manifest[key] for key in ('batch_id', 'source', 'synthetic')}
     context.update(rule_version=RULE_VERSION, reference_year=reference_year)
     progress = dict.fromkeys(STATES, 0)
+    analysis = Analysis()
     counts = Counter()
     digest = hashlib.sha256()
     total = 0
@@ -315,6 +317,7 @@ def run_batch(path, output, reference_year, import_report=None):
         folder.mkdir()
         with (data.open('rb') as stream,
               (folder / 'cleaned.jsonl').open('w', encoding='utf-8', newline='\n') as copies,
+              (folder / 'analysis.jsonl').open('w', encoding='utf-8', newline='\n') as analysis_rows,
               (folder / 'issues.jsonl').open('w', encoding='utf-8', newline='\n') as details):
             for total, raw in enumerate(stream, 1):
                 if total == 1 and raw.startswith(b'\xef\xbb\xbf'):
@@ -323,6 +326,7 @@ def run_batch(path, output, reference_year, import_report=None):
                 cleaned, row = process_line(raw, manifest, total, reference_year)
                 progress[row['status']] += 1
                 counts.update(row['issues'])
+                analysis_rows.write(dump(analysis.add(total, cleaned, row)))
                 details.write(dump({**context, 'line': total, **row}))
                 if cleaned is not None:
                     copies.write(dump({**context, 'line': total, 'status': row['status'], 'record': cleaned}))
@@ -334,6 +338,9 @@ def run_batch(path, output, reference_year, import_report=None):
                    'acquired_at': manifest['acquired_at'], 'total': total,
                    'progress': progress, 'issue_counts': dict(counts)}
         (folder / 'quality-report.json').write_text(dump(summary), encoding='utf-8')
+        analysis_report = {**context, 'file_sha256': digest.hexdigest(), 'progress': progress,
+                           **analysis.summary(total)}
+        (folder / 'analysis.json').write_text(dump(analysis_report), encoding='utf-8')
         if import_report is not None:
             # Windows PowerShell 5.1 的重定向可能生成带 BOM 的 UTF-16 回执。
             report = json.loads(Path(import_report).read_bytes())

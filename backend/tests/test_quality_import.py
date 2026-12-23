@@ -40,6 +40,20 @@ def test_reconcile_real_import_and_replay(tmp_path, monkeypatch):
         assert (tmp_path / 'quality-1' / name).read_bytes() == (tmp_path / 'quality-2' / name).read_bytes()
 
 
+def test_stage2_analysis_preserves_import_decisions(tmp_path, monkeypatch):
+    monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
+    sample = tmp_path / 'stage2'
+    subprocess.run([sys.executable, ROOT / 'scripts/p05_sample.py', '--stage2', sample], check=True)
+    first = reconcile_import(sample / 'manifest.json', tmp_path, 1)
+    again = reconcile_import(sample / 'manifest.json', tmp_path, 2)
+    assert first['import_progress'] == dict(published=4, unchanged=0, review_required=5, failed=1)
+    assert first['rows'][4]['result'] == 'MATCH'
+    assert 'DIFFERENT' not in first['comparison']
+    assert again['comparison'] == {'UNCHANGED': 9, 'MATCH': 1}
+    for name in ('analysis.json', 'analysis.jsonl'):
+        assert (tmp_path / 'quality-1' / name).read_bytes() == (tmp_path / 'quality-2' / name).read_bytes()
+
+
 def test_quality_blocks_invalid_publications_and_preserves_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(collect, 'ROOT', tmp_path / 'backend')
     directory = tmp_path / 'sample'
