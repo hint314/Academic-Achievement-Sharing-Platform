@@ -81,6 +81,7 @@ function fragments(text: string) {
       <section>
         <h2>成果信息</h2>
         <dl class="metadata">
+          <template v-if="detail.fields?.length"><dt>研究领域</dt><dd>{{ detail.fields.join('、') }}</dd></template>
           <dt>成果编号</dt><dd>{{ detail.id }}</dd>
           <template v-for="field in fields" :key="field.key">
             <dt>{{ field.label }}</dt><dd>{{ field.text }}</dd>

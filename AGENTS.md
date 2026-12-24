@@ -43,3 +43,7 @@
 ## 成果发现与门户申请
 
 先看 [验收范围](docs/specs.md#成果发现与门户申请)。discovery.py 按公开署名统计，portal_requests.py 管理门户展示和线索，portal_resolution.py 负责核实与归属纠错。更新后在各自开发库应用迁移 103_01、103_02，再启动后端。调整统计与检索时保留现有筛选参数，补跑 backend/tests/test_local_extension.py、backend/tests/test_portal_resolution.py 和 frontend/tests/local-extension.spec.ts。
+
+## 分类与多类型元数据
+
+先看 [第四阶段独立开发记录](docs/specs.md#第四阶段独立开发记录)。新增迁移 103_03、103_04。catalog.py 管理领域，registry.py 处理核准来源的元数据批次，matching.py 和 identity_review.py 分别负责成果和学者匹配。保留原采集和检索默认行为。变动后运行 test_catalog.py、test_reviews.py、local-extension.spec.ts 和契约校验。十万条基准仅在隔离库显式执行。

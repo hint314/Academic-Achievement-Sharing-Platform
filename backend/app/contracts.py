@@ -59,6 +59,7 @@ class Source(BaseModel):
 
 
 class AchievementDetail(Achievement):
+    fields: list[str] = []
     abstract: str | None
     type_details: dict[str, object]
     authors: list[Author]

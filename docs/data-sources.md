@@ -47,3 +47,16 @@ DBLP数据许可为CC0，官方FAQ允许合理限速抓取，建议连续请求�
 
 - https://www.most.gov.cn/cxfw/kjjlcx/kjjl2023/202406/t20240624_191176.html
 - https://www.nosta.gov.cn/pc/zh/gjkjjl/hjr4/1744.shtml
+
+## 按来源批量导入
+
+管理员打开成果复核 → 领域管理与成果导入，选中主领域，再选择已登记、启用且许可为 APPROVED 的来源。导入 JSON 数组，单批限同一站点 1～100 条；[三个公开样例](examples/catalog.json)须拆成三个单元素数组分别提交。来源 URL 的 HTTPS 站点必须匹配登记入口，接口不代用户访问外部网址。正式库没有核准的来源时，先由负责人核对数据许可、入口和配置版本，不能借用其他来源的许可。
+
+| 类型 | 样例来源 | 字段映射 |
+|---|---|---|
+| patent | [US6285999B1](https://patents.google.com/patent/US6285999B1/en) | number 为公开号，venue 为国家或地区，year 为公开年份，署名为发明人 |
+| project | [CORDIS 945539](https://cordis.europa.eu/project/id/945539) | number 为协议编号，venue 为资助项目，year 为起始年，未列明的成员留空 |
+| award | [2024 年诺贝尔物理学奖](https://www.nobelprize.org/prizes/physics/2024/summary/) | venue 为颁奖机构，year 为获奖年度，署名为获奖者 |
+| paper | 沿用已核准的论文元数据 | number 可填 DOI，venue 为期刊或会议 |
+
+external_id 在单一来源内唯一。title、year、url、kind 和 venue 必填，contributors 可含公开姓名 name、机构 institution、ORCID 和公开机构域名 public_domain。禁止上传私人联系方式。相同证据再次导入返回 unchanged；同来源编号、不同内容返回 409，不覆盖历史。新建返回 published，自动追加来源返回 linked，人工候选返回 review_required。登记流程接受现成元数据，不含网站批量抓取。示例仅核对公开事实，测试库中的来源授权为隔离夹具，不能据此推断许可或正式库规模。

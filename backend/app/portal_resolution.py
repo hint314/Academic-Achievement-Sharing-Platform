@@ -66,7 +66,7 @@ def resolve_work(db, t, row, payload, actor, public_condition):
     save_correction(db, t, row.id, work, author, new.id, actor)
 
 
-def save_correction(db, t, request_id, work, author, scholar_id, actor):
+def save_correction(db, t, request_id, work, author, scholar_id, actor, *, identity=False):
     a, rel = t['achievement'], t['achievement_scholar']
     target = work.id
     db.execute(update(rel).where(rel.c.id == author.id).values(scholar_id=scholar_id, reviewed_by=actor))
@@ -74,11 +74,11 @@ def save_correction(db, t, request_id, work, author, scholar_id, actor):
     db.execute(update(a).where(a.c.id == target).values(version=version))
     snapshot = achievement_snapshot(db, t, work, None)
     snapshot.pop('source_revision_id', None)
-    snapshot['portal_request_id'] = str(request_id)
-    rule = 'portal-correction-v1'
+    snapshot['identity_review_id' if identity else 'portal_request_id'] = str(request_id)
+    rule = 'identity-review-v1' if identity else 'portal-correction-v1'
     revision = db.execute(insert(t['achievement_revision']).values(
         achievement_id=target, aggregate_version=version, actor_id=actor, snapshot=snapshot,
-        reason='管理员核实门户归属纠错', rule_version=rule)).inserted_primary_key[0]
+        reason='管理员确认同一学者' if identity else '管理员核实门户归属纠错', rule_version=rule)).inserted_primary_key[0]
     db.execute(insert(t['update_record']).values(
         revision_id=revision, field_path=f'achievement_scholar.{author.id}.scholar_id',
         old_value=str(author.scholar_id), new_value=str(scholar_id), manual_override=True,
