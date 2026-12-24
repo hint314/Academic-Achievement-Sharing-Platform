@@ -69,8 +69,7 @@ def fetch_openalex(query: str, limit: int, work_ids=None):
         response = client.get('https://api.openalex.org/works', params={
             'search': query, 'per_page': limit, 'select': TYPE_FIELDS,
         })
-        if response.status_code == 429:
-            raise RuntimeError('OpenAlex rate limit reached. Respect Retry-After and retry later.')
+        # 保留 HTTP 响应，供执行器按 Retry-After 限制同来源的后续请求。
         response.raise_for_status()
         if 'json' not in response.headers.get('content-type', ''):
             raise RuntimeError('OpenAlex returned a non-JSON response')
@@ -83,8 +82,6 @@ def fetch_dblp(query: str, limit: int):
         raise ValueError('A non-empty query and a sample size of 1–25 are required')
     with httpx.Client(proxy=network_proxy(), timeout=30, headers={'User-Agent': 'AASP-course-project/0.1'}) as client:
         response = client.get(SOURCES['dblp']['url'], params={'q': query, 'h': limit, 'format': 'json'})
-        if response.status_code == 429:
-            raise RuntimeError('DBLP rate limit reached. Respect Retry-After before retrying.')
         response.raise_for_status()
         if 'json' not in response.headers.get('content-type', ''):
             raise RuntimeError('DBLP requires interactive verification on this network. Use its official dataset or another permitted source.')
