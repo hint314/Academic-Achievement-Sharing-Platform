@@ -30,6 +30,8 @@
 
 ## 交付
 
+三阶段 1 号维护[管理员审计汇总](docs/p01-integration.md#三阶段审计汇总)。在 backend 运行 `python -m app.audit_summary --help`。修改审计时间或统计口径时，在下列回归中加上 tests/test_audit_summary.py，核对分组与全部分页明细。
+
 二阶段 1 号在 `create_app()` 注册 [审计查询](docs/p01-integration.md#二阶段管理员审计查询)。查询只读摘要，不返回 details、trace_id 或账号凭据。涉及该接口时在 backend 运行 `python -m pytest tests/test_audit_query.py tests/test_integration.py -q`，覆盖空库与升级库。
 
 独立批量入口见 [云端采集与验收](docs/cloud-bulk.md)。改动单条导入涉及的字段、关联或校验时，同步检查 `scripts/openalex_publish.py` 和 `backend/tests/test_cloud_collect.py`。批量模式的证据定位为 OBS 对象 URI 加一基行号，保留旧版本地路径的读取能力。跨模块对账直接运行[当前版本联调用例](docs/p05-quality.md#与-4-号二阶段导入程序联调)，不导出旧分支。
