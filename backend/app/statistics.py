@@ -2,37 +2,73 @@
 from collections import Counter
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 METRIC = 'public.achievements'
 VERSION = 'primary-field-v2'
+# 批量入库后估算行数可能滞后，优先从成果按主键关联来源，避免每项重新遍历来源库。
+PUBLIC_ORDER = '/*+ JOIN_PREFIX(achievement, achievement_source, source_record) */'
+REQUIRED_TRIGGERS = {
+    'rev_achievement_source_insert', 'rev_achievement_source_update', 'rev_achievement_source_delete',
+    'rev_achievement_update', 'rev_source_record_update', 'rev_data_source_update', 'rev_research_field_update',
+}
+
+
+def _public_revision(db, tables):
+    if 'public_revision' not in tables or db.get_isolation_level() != 'REPEATABLE READ':
+        return None
+    # 同一可重复读事务内，版本和公开数据来自同一个快照。
+    slots = tables['public_revision'].c
+    epoch, changes = db.execute(select(
+        func.max(func.if_(slots.slot == 1024, slots.revision, None)),
+        func.sum(slots.revision),
+    )).one()
+    if epoch is None:
+        return None
+    # 仅恢复了表、未恢复触发器或读账号无法验证完整性时，退回精确核验。
+    installed = db.scalars(text(
+        "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema = DATABASE()"
+    ))
+    if not REQUIRED_TRIGGERS.issubset(installed):
+        return None
+    return [epoch, int(changes) - epoch]
 
 
 def overview(db, tables, condition):
     a, field = tables['achievement'], tables['research_field']
-    dimensions = (a.c.achievement_type, a.c.year, field.c.id, field.c.name, field.c.taxonomy_version)
-    source = a.join(field, a.c.primary_field_id == field.c.id)
+    dimensions = (a.c.achievement_type, a.c.year, a.c.primary_field_id)
     now = datetime.now(timezone.utc)
     timestamp = now.replace(tzinfo=None)
     snapshots = tables['statistics_snapshot']
+    revision = _public_revision(db, tables)
+    version_key = VERSION if revision is None else 'primary-field-v3'
     previous = db.execute(
         select(snapshots.c.result_payload, snapshots.c.basis_revisions)
-        .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == VERSION,
+        .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == version_key,
                snapshots.c.created_at >= timestamp.replace(hour=0, minute=0, second=0, microsecond=0))
         .order_by(snapshots.c.created_at.desc(), snapshots.c.id.desc()).limit(1)
     ).first()
 
-    # 每次重新检查公开条件。按成果 ID 和所有分布字段计算无序指纹，
-    # 避免同量替换、领域改名和来源撤权时复用旧分布。与聚合共用 MySQL 一致性读。
-    row_hash = func.unhex(func.sha2(func.json_array(a.c.id, *dimensions), 256))
-    size, fingerprint = db.execute(
-        select(func.count(), func.hex(func.bit_xor(row_hash))).select_from(source).where(condition)
-    ).one()
-    revision = {'size': size, 'fingerprint': fingerprint}
+    if revision is None:
+        # 没有创建触发器的权限时沿用全量校验，不能用时间或记录数猜测许可状态。
+        row_hash = func.unhex(func.sha2(func.json_array(
+            a.c.id, *dimensions, field.c.name, field.c.taxonomy_version), 256))
+        size, fingerprint = db.execute(
+            select(func.count(), func.hex(func.bit_xor(row_hash)))
+            .prefix_with(PUBLIC_ORDER, dialect='mysql')
+            .select_from(a.join(field, a.c.primary_field_id == field.c.id)).where(condition)
+        ).one()
+        revision = {'size': size, 'fingerprint': fingerprint}
     if previous and previous.basis_revisions.get('public') == revision:
         return dict(previous.result_payload, generated_at=now.isoformat())
 
-    query = select(*dimensions, func.count()).select_from(source).where(condition).group_by(*dimensions)
+    # 先按整数领域 ID 聚合，避免把领域名称和版本带入每条记录的分组。
+    groups = (
+        select(*dimensions, func.count().label('n')).prefix_with(PUBLIC_ORDER, dialect='mysql')
+        .where(condition).group_by(*dimensions).subquery()
+    )
+    query = select(groups.c.achievement_type, groups.c.year, field.c.id, field.c.name,
+                   field.c.taxonomy_version, groups.c.n).join(field, groups.c.primary_field_id == field.c.id)
     types, years, fields = Counter(), Counter(), Counter()
     versions = set()
     for kind, year, key, label, version, count in db.execute(query):
@@ -53,7 +89,7 @@ def overview(db, tables, condition):
     }
     basis = {'taxonomy_versions': sorted(versions), 'public': revision}
     db.execute(snapshots.insert().values(
-        metric_key=METRIC, definition_version=VERSION,
+        metric_key=METRIC, definition_version=version_key,
         taxonomy_version=next(iter(versions)) if len(versions) == 1 else ('mixed' if versions else 'none'),
         filters={}, period_start=now.date(), period_end=now.date(),
         sample_size=result['total'], data_cutoff_at=timestamp, created_at=timestamp,

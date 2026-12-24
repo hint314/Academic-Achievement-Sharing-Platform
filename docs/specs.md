@@ -69,7 +69,7 @@
 
 ## 检索、统计和公开口径
 
-当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次重新核对公开成果及统计维度。UTC 当天的 v2 快照与当前数据一致时复用分布，否则重新聚合并写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
+当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次重新核对公开成果及统计维度。默认沿用 UTC 当天的 v2 快照与逐行指纹校验。未命中时先按成果类型、年份和主领域 ID 聚合，再查询领域名称和分类版本，写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
 
 现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、by_field、definition、generated_at，年份为空的成果只参与总数和类型计数。
 
@@ -135,3 +135,11 @@ python contract.py
 ```
 
 十万条基准只测本地 TestClient 到 MySQL 的常用题名检索，不含外网、云存储、并发写入与真实分布。前缀召回可能漏掉改写与跨语言弱标识，回归样本不能推断泛化准确率。目前没有一键撤销已确认关联的操作，回退代码须保留迁移、原始证据和已有决定。分类历史记录不能替代历史统计快照。正式部署前协调 103_03、103_04 编号和新增索引构建窗口。
+
+## 统计快照隔离实验
+
+常规启动不建新表，不装触发器。独立测试库可在停止读写时由有权限的账号一次性执行 [enable_statistics_cache.sql](../backend/enable_statistics_cache.sql)，再启动测试进程。不要在共享库或采集库执行。安装失败时停止，不手工补启用标记，也不调整服务器授权。
+
+仅在可重复读事务中、存在启用标记且可见全部七个触发器时，使用独立 v3 快照。变更计数随写事务提交或回滚，按连接分槽，槽 1024 为安装标识。外键保证新增成果必须建立来源关联才能公开，删除关联会使快照失效。若更改外键、绕过触发器写入或恢复备份，弃用该实验库并从空白测试库重新验证。回退应用后继续读 v2，实验结束由测试夹具回收独立库。启用触发器会增加写入开销。
+
+在 backend 执行 `python -m pytest -q tests/test_statistics_cache.py tests/test_statistics_v2.py` 检查两种模式。显式运行 `python -m pytest -s -q tests/benchmark_statistics.py`，同一批十万条模拟成果先测默认路径，再在独立测试库启用版本校验，对照除生成时间以外的完整响应。每组首次请求单列，后续 20 次按第 19 个耗时计算 P95。
