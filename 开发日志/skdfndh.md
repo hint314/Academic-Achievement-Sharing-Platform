@@ -171,3 +171,11 @@ FR-01～05，分支 `feat/p03-phase3-snapshot`，基线 `5651b2b`。`scripts/fet
 - 自动测试与修复：首轮浏览器 54 项通过、1 项失败，保存按钮和成功状态被同一个文本定位器命中。改为按角色精确匹配，专项 4 项和全套 55 项均通过。
 - 性能分析：拆分隔离样本构造、固定查询、命中数断言与分位数计算。复现入口见 docs/specs.md。
 - 上述为 AI 开发与自检记录。人工修改、人工与 AI 的评审对照、独立标注集、CodeArts 构建部署和正式云端压测均需保留实际执行证据，不能用本轮记录替代。
+
+## 2026-12-24 ｜ 03 ｜ 两轮优化与三阶段兼容检查
+
+基线 2a0b39e。合并候选含 14a536a、e78dc21 和兼容调整。保留主线 backend/app/search.py 与 frontend/src/views/SearchView.vue，跨领域入口位于 ScholarFinder，单独通过 FieldSearch 查看结果。默认检索仍按主领域，跨领域条件在路由层并入公开过滤参数，保持重复 field_id 的并集。调整 SPEC 邻接行以消除与 1 号审计文档的冲突。
+
+在临时目录用 git merge-tree 组合候选与 1 号 555a771，隔离运行 test_local_extension、test_portal_resolution、test_catalog、test_audit_summary、test_audit_query、test_achievement_search、test_integration、test_reviews，共 55 项通过，Starlette 提示 httpx 弃用。候选自身 Edge 56 项通过，含详情往返、390px 多领域翻页和主领域回退。类型检查、构建和 45 条路径、50 个操作的契约校验通过。联合检查不含其他成员未推送的工作。
+
+MySQL 8.0.45 先应用主线 7 份迁移，写入旧领域，再应用 103_02～04 至 10 份。旧行 edit_version 为 1，重复迁移通过。开发时各分支使用独立数据库。生产环境需先评估索引创建时间与回退方案，本轮未部署。

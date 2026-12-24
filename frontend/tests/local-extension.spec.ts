@@ -126,4 +126,22 @@ test('管理员维护分类、拦截循环并关联辅助领域', async ({ page 
   await expect(page).toHaveURL(/include_secondary=true/)
   await page.getByRole('link', {name: work.title}).click()
   await expect(page.locator('.metadata')).toContainText('交叉领域')
+  await page.getByRole('link', { name: '返回成果发现' }).click()
+  await expect(page.getByLabel('主辅领域选项')).toHaveValues([id])
+})
+
+test('跨领域翻页保留重复编号和筛选条件', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/fields?*', r => r.fulfill({json: []}))
+  await page.route('**/api/achievements?*', r => r.fulfill({json: {items: [], total: 12}}))
+  await page.goto('/?include_secondary=true&field_id=21&field_id=34&q=example')
+  await expect(page.getByLabel('主辅领域选项')).toHaveValues(['21','34'])
+  const next = page.waitForRequest(request => request.url().includes('/api/achievements?') && request.url().includes('page=2'))
+  await page.getByRole('button', {name:'下一页'}).click()
+  const params = new URL((await next).url()).searchParams
+  expect(params.getAll('field_id')).toEqual(['21','34'])
+  expect(params.get('q')).toBe('example')
+  await page.getByRole('link', {name:'返回主领域检索'}).click()
+  await expect(page).not.toHaveURL(/include_secondary/)
+  await expect(page).toHaveURL(/field_id=21&field_id=34/)
 })
