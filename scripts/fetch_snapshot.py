@@ -17,6 +17,7 @@ import httpx
 
 BASE = 'https://openalex.s3.us-east-1.amazonaws.com/data/jsonl/works/'
 STEP = 4 * 1024 * 1024
+PART = re.compile(r'updated_date=\d{4}-\d{2}-\d{2}/part_\d+\.gz')
 
 
 @dataclass
@@ -30,15 +31,19 @@ class Budget:
         return max(0, self.limit - self.downloaded)
 
 
+class SnapshotChanged(ValueError):
+    """缓存版本无法确认时，剩余量按整片重新估算。"""
+
+
 class BudgetReached(Exception):
     pass
 
 
-def download(manifest, part, dest, workers, *, budget=None):
+def download(manifest, part, dest, workers, *, budget=None, progress=None):
     # 有预算时串行领取字节，避免在途任务超支。
     if budget is not None:
         workers = 1
-    if not re.fullmatch(r'updated_date=\d{4}-\d{2}-\d{2}/part_\d+\.gz', part):
+    if not PART.fullmatch(part):
         raise ValueError('快照路径无效')
     entry = next((e for e in manifest['files'] if e['url'] == 's3://openalex/data/jsonl/works/' + part), None)
     if entry is None:
@@ -53,16 +58,16 @@ def download(manifest, part, dest, workers, *, budget=None):
     with httpx.Client(timeout=45, headers={'User-Agent': 'AASP-course-project/1 (metadata only)'}) as client:
         head = client.head(url)
         head.raise_for_status()
-        etag = head.headers['etag']
+        etag = head.headers.get('etag', '')
         if int(head.headers['content-length']) != size:
-            raise ValueError('快照已变更')
+            raise SnapshotChanged('快照已变更')
         stamp = target.with_suffix('.etag')
         if not re.fullmatch(r'"[^"]+"', etag):
-            raise ValueError('分片缺少强 ETag')
+            raise SnapshotChanged('分片缺少强 ETag')
         if not stamp.exists() and (target.exists() or temp.exists() and temp.stat().st_size):
-            raise ValueError('本地缓存缺少 ETag')
+            raise SnapshotChanged('本地缓存缺少 ETag')
         if stamp.exists() and stamp.read_text() != etag:
-            raise ValueError('分片 ETag 变化，不能混合旧分片')
+            raise SnapshotChanged('分片 ETag 变化，不能混合旧分片')
         stamp.write_text(etag)
         lock = threading.Lock()
         last = [0.0]
@@ -75,6 +80,8 @@ def download(manifest, part, dest, workers, *, budget=None):
                     if not length:
                         raise BudgetReached
                     budget.retries += int(attempt > 0)
+                    if attempt and progress:
+                        progress('重试', start)
                 end = start + length - 1
                 with lock:
                     time.sleep(max(0, last[0] + 2 - time.monotonic()))
@@ -87,9 +94,13 @@ def download(manifest, part, dest, workers, *, budget=None):
                             delay = r.headers.get('Retry-After', '')
                             time.sleep(max(10, int(delay) if delay.isdigit() else 10))
                         r.raise_for_status()
-                        if (r.status_code != 206 or r.headers.get('etag') != etag
-                                or r.headers.get('content-range') != f'bytes {start}-{end}/{size}'
-                                or r.headers.get('content-encoding', 'identity') != 'identity'
+                        if r.status_code != 206:
+                            raise ValueError('服务器未返回分段响应 206')
+                        if r.headers.get('etag') != etag:
+                            raise SnapshotChanged('分段 ETag 变化或缺失，拒绝拼接')
+                        if r.headers.get('content-range') != f'bytes {start}-{end}/{size}':
+                            raise ValueError('Content-Range 与请求范围不符，拒绝拼接')
+                        if (r.headers.get('content-encoding', 'identity') != 'identity'
                                 or int(r.headers.get('content-length', length)) != length):
                             raise ValueError('快照分段校验失败')
                         data = bytearray()
@@ -97,6 +108,8 @@ def download(manifest, part, dest, workers, *, budget=None):
                             if budget is not None:
                                 # 无长度声明的响应可能一次多送数据，先记录实收再拒收整段。
                                 budget.downloaded += len(chunk)
+                                if progress:
+                                    progress('接收', start)
                             if len(data) + len(chunk) > length:
                                 raise ValueError('响应超过分段长度')
                             data.extend(chunk)
@@ -116,6 +129,8 @@ def download(manifest, part, dest, workers, *, budget=None):
                 offset = out.tell()
                 if offset > size:
                     raise ValueError('本地缓存超过分片长度')
+                if progress:
+                    progress('续传' if offset else '开始', offset)
                 # 限制等待写出的分段数，网络抖动时也不把整片读入内存。
                 pending = {}
                 for start in range(offset, size, STEP):
@@ -127,7 +142,9 @@ def download(manifest, part, dest, workers, *, budget=None):
                     os.fsync(out.fileno())
                     if budget is None:
                         print('download', out.tell(), '/', size, flush=True)
-                    elif out.tell() < size and not budget.remaining:
+                    elif progress:
+                        progress('已保存', out.tell())
+                    if budget is not None and out.tell() < size and not budget.remaining:
                         raise BudgetReached
     candidate = target if target.exists() else temp
     if candidate.stat().st_size != size:
