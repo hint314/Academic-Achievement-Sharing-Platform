@@ -42,4 +42,4 @@
 
 ## 成果发现与门户申请
 
-先看 [验收范围](docs/specs.md#成果发现与门户申请)。discovery.py 按公开署名统计，portal_requests.py 仅管理门户展示和线索。更新后在各自开发库应用迁移 103_01，再启动后端。调整统计与检索时保留现有筛选参数，补跑 backend/tests/test_local_extension.py 和 frontend/tests/local-extension.spec.ts。
+先看 [验收范围](docs/specs.md#成果发现与门户申请)。discovery.py 按公开署名统计，portal_requests.py 管理门户展示和线索，portal_resolution.py 负责核实与归属纠错。更新后在各自开发库应用迁移 103_01、103_02，再启动后端。调整统计与检索时保留现有筛选参数，补跑 backend/tests/test_local_extension.py、backend/tests/test_portal_resolution.py 和 frontend/tests/local-extension.spec.ts。
