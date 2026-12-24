@@ -40,6 +40,8 @@ def source(tmp_path, monkeypatch):
         body = data[part]
         headers = {'ETag': '"v1"', 'Content-Length': str(len(body))}
         if request.method == 'HEAD':
+            if 'HEAD' in faults:
+                return faults['HEAD'](request, headers)
             return httpx.Response(200, headers=headers)
         assert request.headers['If-Match'] == '"v1"'
         start, end = map(int, request.headers['Range'][6:].split('-'))
@@ -175,7 +177,7 @@ def test_changed_version_and_missing_entry(tmp_path, source):
     assert not calls and not result['files']
 
 
-@pytest.mark.parametrize('status', [200, 412])
+@pytest.mark.parametrize('status', [200, 401, 412, 416])
 def test_rejected_range(tmp_path, source, status):
     _, calls, faults = source
     faults[PARTS[0]] = lambda req, headers: httpx.Response(status)
@@ -324,3 +326,59 @@ def test_slow_progress_distinguishes_inflight_from_saved(tmp_path, source, monke
     assert log.count('接收') == 1
     assert f'本次实收 4 B | 已保存 0 B | 预计剩余 {len(data[part])} B' in log
     assert f'预算用尽 偏移 16 B | 本次实收 16 B | 已保存 16 B | 预计剩余 {len(data[part]) - 16} B' in log
+
+
+@pytest.mark.parametrize('partial', [False, True])
+def test_bad_size_preserved_and_recoverable(tmp_path, source, partial):
+    data, calls, _ = source
+    part = PARTS[0]
+    target = tmp_path / part.replace('/', '_')
+    bad = data[part] + b'excess' if partial else data[part][:50]
+    path = target.with_suffix('.partial') if partial else target
+    path.write_bytes(bad)
+    target.with_suffix('.etag').write_text('"v1"')
+    result = batch.run(tmp_path, [part], 4096)
+    assert not calls and not result['files'] and '隔离' in result['failures'][0]['error']
+    assert next(tmp_path.glob('*.corrupt')).read_bytes() == bad
+    assert not path.exists()
+    assert batch.run(tmp_path, [part], 4096)['files'][0]['size'] == len(data[part])
+    assert target.read_bytes() == data[part]
+
+
+def test_head_timeout_then_rate_limit(tmp_path, source, monkeypatch):
+    data, calls, faults = source
+    delays = []
+    monkeypatch.setattr(fetch_snapshot.time, 'sleep', delays.append)
+
+    def timeout(request, headers):
+        faults.pop('HEAD')
+        raise httpx.ConnectTimeout('模拟超时')
+
+    def limited(request, headers):
+        faults.clear()
+        return httpx.Response(429, headers={'Retry-After': '15'})
+
+    part = PARTS[0]
+    faults.update({'HEAD': timeout, part: limited})
+    result = batch.run(tmp_path, [part], len(data[part]))
+    assert result['retries'] == result['files'][0]['retries'] == 2
+    assert 15 in delays and calls[0] == calls[1]
+    assert result['downloaded_bytes'] == len(data[part])
+
+
+def test_one_pass_digest_includes_all_members_and_padding(tmp_path, monkeypatch):
+    raw = gzip.compress(b'first') + gzip.compress(b'second') + bytes(17)
+    path = tmp_path / 'members.gz'
+    path.write_bytes(raw)
+    read = fetch_snapshot.DigestReader.read
+    received = 0
+
+    def count(reader, size=-1):
+        nonlocal received
+        chunk = read(reader, size)
+        received += len(chunk)
+        return chunk
+
+    monkeypatch.setattr(fetch_snapshot.DigestReader, 'read', count)
+    assert fetch_snapshot.verify_gzip(path, len(raw)) == hashlib.sha256(raw).hexdigest()
+    assert received == len(raw)
