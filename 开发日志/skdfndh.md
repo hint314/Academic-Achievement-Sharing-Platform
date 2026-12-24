@@ -92,3 +92,37 @@ python -m pytest tests/test_fetch_snapshots.py tests/test_cloud_collect.py tests
 - 在 `integration/phase2` 合并 `a03651a` 和 `9e671f8`，合并提交 `877fbae`。解决 README、AGENTS 两处冲突，保留管理员审计与采集两套入口。
 - 联调测试改用当前导入器，去掉旧分支导出与路径覆盖。同步正式复核导航、统计快照、样例范围及交接说明。未新增接口、依赖或迁移。
 - [复现命令、实测与待验项](../docs/implementation.md#二阶段集成)。后端 179 项及 10 个子测试、显式对账 2 项、Edge 51 项均通过。未连接云端。需要回退时使用合并前的主线版本，保留采集分支和已有数据。
+
+## 2026-12-24 15:01 ｜ 三阶段 03 ｜ 快照进度与两片断点恢复
+
+FR-01～05，分支 `feat/p03-phase3-snapshot`，基线 `5651b2b`。`scripts/fetch_snapshots.py` 在标准错误流显示当前片、偏移、本轮实收、跨片已保存量、预计剩余和重试次数。`scripts/fetch_snapshot.py` 提供分段接收与刷盘通知，区分 ETag 和范围错误。单片命令、文件名、清单及标准输出 JSON 保持原格式。4 号仍从 `snapshot-report.json` 的 files 读取已校验项。
+
+### 复现与实测
+
+从 backend 目录运行，首条仅需本地 HTTP，后两条按 README 配置隔离 MySQL。首条的 `-s` 会打印两轮日志和摘要。
+
+```powershell
+../.venv/Scripts/python.exe -X utf8 -m pytest --noconftest tests/test_fetch_snapshots.py::test_local_http_resume -qs
+../.venv/Scripts/python.exe -X utf8 -m pytest tests/test_fetch_snapshots.py -q
+../.venv/Scripts/python.exe -X utf8 -m pytest tests/test_cloud_collect.py -q
+```
+
+用回环 HTTP 服务提供两个 302 B 的模拟 gzip，固定时间戳、64 B 分段。分块延迟 10 ms，测试跳过生产退避等待。第二段每次只发送 4 B 就断开，两片各重试 5 次。预期两片都只保存首段，重启请求均为 `Range: bytes=64-127`、`If-Match: "v1"`。实测请求与预期相同，以下为进度摘录。
+
+```text
+[1/2] updated_date=2026-10-08/part_0001.gz 失败 RemoteProtocolError 偏移 64 B | 本次实收 88 B | 已保存 64 B | 预计剩余 540 B | 重试 5
+[2/2] updated_date=2026-10-08/part_0002.gz 失败 RemoteProtocolError 偏移 64 B | 本次实收 176 B | 已保存 128 B | 预计剩余 476 B | 重试 10
+[1/2] updated_date=2026-10-08/part_0001.gz 续传 偏移 64 B | 本次实收 0 B | 已保存 128 B | 预计剩余 476 B | 重试 0
+[1/2] updated_date=2026-10-08/part_0001.gz 校验通过 偏移 302 B | 本次实收 238 B | 已保存 366 B | 预计剩余 238 B | 重试 0
+[2/2] updated_date=2026-10-08/part_0002.gz 续传 偏移 64 B | 本次实收 238 B | 已保存 366 B | 预计剩余 238 B | 重试 0
+[2/2] updated_date=2026-10-08/part_0002.gz 校验通过 偏移 302 B | 本次实收 476 B | 已保存 604 B | 预计剩余 0 B | 重试 0
+```
+
+| 文件 | 续传量 | SHA-256 |
+|---|---:|---|
+| part_0001.gz | 238 B | `092e23d37cead0644aa958a18e887b216cdf34942506dc800d0dabdf1e792cf3` |
+| part_0002.gz | 238 B | `3c1417f2872a38f4dfb806563d24a6510ba1dad17d1321bb3b2a5f7992f879f4` |
+
+两轮共接收 652 B，其中断线重试丢弃 48 B。剩余量按可用缓存估算，旧缓存仍需 ETag 和完整性复验。收到错误 ETag 或 Content-Range 时保留旧断点，拒绝拼接。CRC 错误时隔离损坏片并恢复该片待下载量。异常响应使用 HTTP 替身，存证使用内存替身。未启动云端采集或操作已有任务。
+
+隔离 MySQL 8.0.45 下下载专项 15 项、采集与导入 17 项通过。两次均有同一条 Starlette 弃用提示。根目录运行 `python backend/contract.py`，31 条路径、34 个操作一致。回退时撤销本次提交，沿用原命令和缓存目录，不删除已下载数据。
