@@ -21,6 +21,9 @@ from .claims import router as claims_router
 from .collection_tasks import router as collection_router
 from .reviews import router as reviews_router
 
+from .portal_requests import request_router, visible_ids
+from .discovery import discovery_router
+
 public_router = APIRouter()
 
 
@@ -77,6 +80,8 @@ def check_year(year: int) -> int:
          **c.contract(c.Page[c.Achievement], 422))
 def achievements(
     q: str = Query('', max_length=200),
+    institution: str = Query('', max_length=255),
+    source: str = Query('', max_length=100),
     achievement_type: c.AchievementType | None = None,
     field_id: list[Annotated[int, Field(ge=1, le=2**64 - 1)]] | None = Query(
         None, description='主领域 ID。可重复传入，匹配任一所选主领域。',
@@ -94,6 +99,7 @@ def achievements(
     rows, total = search_achievements(
         db, t, public_condition(t), q=q, achievement_type=achievement_type,
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
+        institution=institution, source=source,
     )
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
@@ -129,13 +135,13 @@ def achievement_detail(achievement_id: int, db=Depends(connection)):
          **c.contract(c.PublicScholar, 404, 422))
 def scholar_detail(scholar_id: int, db=Depends(connection)):
     t = tables()
-    scholar, portal, a, rel = (t[n] for n in ('scholar', 'scholar_portal', 'achievement', 'achievement_scholar'))
+    scholar, portal, a = (t[n] for n in ('scholar', 'scholar_portal', 'achievement'))
     person = db.execute(select(scholar.c.id, scholar.c.name, scholar.c.research_interests, scholar.c.homepage_url,
                                portal.c.id.label('portal_id'), portal.c.public_bio)
                         .select_from(scholar.join(portal)).where(scholar.c.id == scholar_id, portal.c.public.is_(True))).first()
     if not person:
         raise HTTPException(404, '学者门户不存在或当前不可公开访问')
-    items = db.execute(select(a).select_from(a.join(rel)).where(rel.c.scholar_id == scholar_id, public_condition(t))
+    items = db.execute(select(a).where(a.c.id.in_(visible_ids(t, person.portal_id, scholar_id)), public_condition(t))
                        .order_by(a.c.year.desc(), a.c.id)).all()
     grant = t['portal_authorization']
     claimed = db.execute(select(grant.c.portal_id).where(grant.c.portal_id == person.portal_id)).first() is not None
@@ -170,6 +176,8 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
     app.include_router(reviews_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.middleware('http')(private_response_headers)
+    app.include_router(request_router(public_condition))
+    app.include_router(discovery_router(public_condition))
     app.include_router(public_router)
     for router in extra_routers:
         app.include_router(router)

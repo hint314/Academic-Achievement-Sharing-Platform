@@ -1,9 +1,18 @@
 """公开成果的筛选与稳定分页。"""
-from sqlalchemy import func, select, union
+from sqlalchemy import func, select, union, or_
+
+
+def institution_hits(t, keyword):
+    rel, link, org = (t[k] for k in ('achievement_scholar', 'contribution_institution', 'institution'))
+    names = select(org.c.id).where(org.c.name.contains(keyword.strip(), autoescape=True))
+    return select(rel.c.achievement_id).where(or_(
+        rel.c.institution_id.in_(names),
+        rel.c.id.in_(select(link.c.contribution_id).where(link.c.institution_id.in_(names))),
+    ))
 
 
 def search_achievements(db, tables, public_filter, *, q, achievement_type, field_ids,
-                        year, open_access, sort, page, page_size):
+                        year, open_access, sort, page, page_size, institution="", source=""):
     achievement = tables['achievement']
     authors = tables['achievement_scholar']
     scholars = tables['scholar']
@@ -19,6 +28,14 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
         )
         hits = union(title_hits, author_hits).subquery('keyword_hits')
         matching = achievement.join(hits, hits.c.id == achievement.c.id)
+    if institution.strip():
+        conditions.append(achievement.c.id.in_(institution_hits(tables, institution)))
+    if source.strip():
+        link, raw, src = (tables[k] for k in ('achievement_source', 'source_record', 'data_source'))
+        # 来源名称与许可必须在同一条来源记录上满足。
+        allowed = select(link.c.achievement_id).select_from(link.join(raw).join(src)).where(
+            src.c.license_status == 'APPROVED', src.c.name.contains(source.strip(), autoescape=True))
+        conditions.append(achievement.c.id.in_(allowed))
     if achievement_type:
         conditions.append(achievement.c.achievement_type == achievement_type)
     if field_ids:

@@ -1,0 +1,22 @@
+CREATE TABLE portal_request (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  portal_id BIGINT UNSIGNED NOT NULL,
+  applicant_id BIGINT UNSIGNED NOT NULL,
+  achievement_id BIGINT UNSIGNED NULL,
+  target_version BIGINT UNSIGNED NULL,
+  kind ENUM('ADD','REMOVE','NEW','CORRECT') NOT NULL,
+  evidence VARCHAR(1000) NOT NULL,
+  request_key VARCHAR(64) NOT NULL,
+  status ENUM('PENDING','APPROVED','REJECTED','ACCEPTED') NOT NULL DEFAULT 'PENDING',
+  reviewer_id BIGINT UNSIGNED NULL,
+  reason VARCHAR(500) NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  decided_at DATETIME(6) NULL,
+  UNIQUE KEY uq_portal_request (applicant_id, request_key),
+  KEY ix_portal_queue (status, id),
+  KEY ix_portal_display (portal_id, status, achievement_id, id),
+  FOREIGN KEY (portal_id) REFERENCES scholar_portal(id),
+  FOREIGN KEY (achievement_id) REFERENCES achievement(id),
+  FOREIGN KEY (applicant_id) REFERENCES account(id),
+  FOREIGN KEY (reviewer_id) REFERENCES account(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
