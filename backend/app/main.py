@@ -99,10 +99,17 @@ def achievements(
     db=Depends(connection),
 ):
     t = tables()
+    visible = public_condition(t)
+    if include_secondary and field_id:
+        link = t['achievement_field']
+        extra = select(link.c.achievement_id).where(link.c.field_id.in_(field_id))
+        a = t['achievement']
+        visible &= a.c.primary_field_id.in_(field_id) | a.c.id.in_(extra)
+        field_id = None
     rows, total = search_achievements(
-        db, t, public_condition(t), q=q, achievement_type=achievement_type,
+        db, t, visible, q=q, achievement_type=achievement_type,
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
-        institution=institution, source=source, include_secondary=include_secondary,
+        institution=institution, source=source,
     )
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 

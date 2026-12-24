@@ -10,7 +10,7 @@
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签与跨来源争议处理 |
 | FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性评估 |
-| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | 概览页保留样例，门户合作网络按公开署名计算，待云端复验 |
+| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | 机构排名和合作图目前使用固定样例，尚未接入真实数据 |
 | FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，认领回归覆盖审计失败回滚 | 监控与存储层日志保护验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
@@ -107,13 +107,13 @@
 4. 管理员提交 `POST /api/admin/portal-requests/{key}/resolve`。核实通过传 confirm=true、reason、achievement_id、expected_version，纠错另传 previous_scholar_id。事务内复验申请人权限、公开条件与版本。成功返回 RESOLVED，纠错同步写版本快照、修改前后值、审计与索引更新事件。撤权、版本过期或重复办理返回 409。关闭传 confirm=false 和 reason，返回 CLOSED，保留原因，不更新成果。
 5. 申请人可在门户申请记录看办理结果，已核实项可跳转公开详情。申请和受理记录保留，最终状态由办理记录计算。线索、审核意见和办理依据不写入公开成果。
 
-## 第四阶段独立开发记录
+## 第四阶段开发记录
 
 ### FR-16～18 分类管理
 
 管理员从成果复核 → 领域管理与成果导入进入。按名称、编码、别名查找，留空按上级列出子节点。每次至多 100 项。支持非固定层数，根领域的 parent_id 为空。手工分类可改编码，来源分类保留外部编码。更新携带 version，锁定祖先链，拒绝自环、祖先回挂与过期写入。audit_log 保存修改前后内容、时间和操作者，界面列出最近 50 次修改。
 
-主领域沿用 achievement.primary_field_id。修改辅助领域时读取成果当前版本，传完整编号列表，去重并排除主领域。空列表用于清除辅助关联。修改成功后记录审计、成果修订和索引更新事件。主领域筛选和统计默认口径不变。搜索显式设置 include_secondary=true 后才计入辅助关联。详情按主领域在前返回 fields。
+主领域沿用 achievement.primary_field_id。修改辅助领域时读取成果当前版本，传完整编号列表，去重并排除主领域。空列表用于清除辅助关联。修改成功后记录审计、成果修订和索引更新事件。主领域筛选和统计默认口径不变。成果发现页通过“跨领域检索”独立入口查询辅助领域。搜索显式设置 include_secondary=true 后才计入辅助关联。详情按主领域在前返回 fields。
 
 ### FR-06～15 批量导入与消歧
 

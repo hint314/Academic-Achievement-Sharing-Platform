@@ -12,7 +12,7 @@ def institution_hits(t, keyword):
 
 
 def search_achievements(db, tables, public_filter, *, q, achievement_type, field_ids,
-                        year, open_access, sort, page, page_size, institution="", source="", include_secondary=False):
+                        year, open_access, sort, page, page_size, institution="", source=""):
     achievement = tables['achievement']
     authors = tables['achievement_scholar']
     scholars = tables['scholar']
@@ -39,11 +39,7 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
     if achievement_type:
         conditions.append(achievement.c.achievement_type == achievement_type)
     if field_ids:
-        selected = achievement.c.primary_field_id.in_(field_ids)
-        if include_secondary:
-            link = tables['achievement_field']
-            selected |= achievement.c.id.in_(select(link.c.achievement_id).where(link.c.field_id.in_(field_ids)))
-        conditions.append(selected)
+        conditions.append(achievement.c.primary_field_id.in_(field_ids))
     if year is not None:
         conditions.append(achievement.c.year == year)
     if open_access:

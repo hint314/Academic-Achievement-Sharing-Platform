@@ -21,6 +21,9 @@ async function find(page = 1) {
 }
 </script>
 <template>
+  <RouterLink class="source-link" :to="{ name: 'search', query: { ...searchQuery(route.query), include_secondary: 'true', page: undefined } }">
+    跨领域检索（含辅助领域）
+  </RouterLink>
   <details class="finder">
     <summary>按姓名查找学者</summary>
     <form @submit.prevent="find()">
