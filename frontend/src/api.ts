@@ -22,6 +22,7 @@ export interface Achievement {
   open_access_status: string
 }
 export interface Detail extends Achievement {
+  fields?: string[]
   abstract: string | null
   type_details: Record<string, unknown>
   authors: { id: string; name: string; order: number | null; role: string }[]

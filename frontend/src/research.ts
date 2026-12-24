@@ -21,7 +21,7 @@ export const accessNames: Record<string, string> = {
 // 查询条件可包含重复的领域编号。只在公开页面之间传递检索页支持的参数。
 export function searchQuery(query: LocationQuery) {
   const filters: LocationQuery = {}
-  for (const key of ['q', 'institution', 'source', 'achievement_type', 'field_id', 'year', 'open_access', 'sort', 'page']) {
+  for (const key of ['q', 'include_secondary', 'institution', 'source', 'achievement_type', 'field_id', 'year', 'open_access', 'sort', 'page']) {
     if (query[key] !== undefined) filters[key] = query[key]
   }
   return filters

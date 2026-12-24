@@ -23,6 +23,8 @@ from .reviews import router as reviews_router
 
 from .portal_requests import request_router, visible_ids
 from .discovery import discovery_router
+from .catalog import router as catalog_router, public_router as field_router
+from .registry import router as registry_router
 
 public_router = APIRouter()
 
@@ -80,6 +82,7 @@ def check_year(year: int) -> int:
          **c.contract(c.Page[c.Achievement], 422))
 def achievements(
     q: str = Query('', max_length=200),
+    include_secondary: bool = False,
     institution: str = Query('', max_length=255),
     source: str = Query('', max_length=100),
     achievement_type: c.AchievementType | None = None,
@@ -96,8 +99,15 @@ def achievements(
     db=Depends(connection),
 ):
     t = tables()
+    visible = public_condition(t)
+    if include_secondary and field_id:
+        link = t['achievement_field']
+        extra = select(link.c.achievement_id).where(link.c.field_id.in_(field_id))
+        a = t['achievement']
+        visible &= a.c.primary_field_id.in_(field_id) | a.c.id.in_(extra)
+        field_id = None
     rows, total = search_achievements(
-        db, t, public_condition(t), q=q, achievement_type=achievement_type,
+        db, t, visible, q=q, achievement_type=achievement_type,
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
         institution=institution, source=source,
     )
@@ -123,8 +133,13 @@ def achievement_detail(achievement_id: int, db=Depends(connection)):
         .select_from(mapping.join(raw).join(source))
         .where(mapping.c.achievement_id == achievement_id, source.c.license_status == 'APPROVED')
     ).all()
+    f, link = t['research_field'], t['achievement_field']
+    ids = select(link.c.field_id).where(link.c.achievement_id == achievement_id)
+    fields = [x.name for x in db.execute(select(f.c.name).where(
+        (f.c.id == row.primary_field_id) | f.c.id.in_(ids)).order_by((f.c.id == row.primary_field_id).desc(), f.c.id))]
     return {
-        **summary(row), 'abstract': row.abstract_text, 'type_details': row.type_details,
+        **summary(row), 'fields': fields, 'abstract': row.abstract_text,
+        'type_details': {k: v for k, v in row.type_details.items() if k not in ('orcids', 'institutions', 'registry_venue')},
         'authors': [{'id': str(author.id), 'name': author.name, 'order': author.author_order, 'role': author.relation_role} for author in authors],
         'sources': [{'name': s.name, 'url': s.source_url if (s.source_url or '').startswith('https://') else None,
                      'ingested_at': s.last_ingested_at.replace(tzinfo=timezone.utc).isoformat()} for s in sources],
@@ -174,6 +189,9 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
     app.include_router(claims_router)
     app.include_router(collection_router)
     app.include_router(reviews_router)
+    app.include_router(catalog_router)
+    app.include_router(field_router)
+    app.include_router(registry_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.middleware('http')(private_response_headers)
     app.include_router(request_router(public_condition))

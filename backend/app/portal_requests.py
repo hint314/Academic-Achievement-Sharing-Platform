@@ -8,6 +8,7 @@ from sqlalchemy import exists, func, insert, select, update
 from . import auth, contracts as c
 from .claims import Input, audit, mutation
 from .db import connection, tables
+from .portal_resolution import Resolution, authorized_portal, resolve_work
 
 
 class Proposal(Input):
@@ -31,6 +32,8 @@ class Ticket(BaseModel):
     evidence: str
     status: str
     reason: str | None
+    resolution: str | None = None
+    resolved_achievement_id: str | None = None
 
 
 def visible_ids(t, portal_id, scholar_id):
@@ -46,13 +49,25 @@ def visible_ids(t, portal_id, scholar_id):
 def ticket_query(t):
     s, p = t['scholar'], t['scholar_portal']
     r = t['portal_request']
-    return select(r, s.c.name.label('scholar')).select_from(r.join(p).join(s, s.c.id == p.c.scholar_id))
+    done = t['portal_resolution']
+    return select(r, s.c.name.label('scholar'), done.c.reason.label('resolution'),
+                  done.c.achievement_id.label('result_id')).select_from(
+        r.join(p).join(s, s.c.id == p.c.scholar_id).outerjoin(done, done.c.request_id == r.c.id))
+
+
+def unfinished(t):
+    r, done = t['portal_request'], t['portal_resolution']
+    return ~exists().where(done.c.request_id == r.c.id).correlate(r)
 
 
 def view(row):
-    return dict(id=str(row.id), portal_id=str(row.portal_id), scholar=row.scholar, kind=row.kind,
+    status = row.status
+    if row.resolution:
+        status = 'RESOLVED' if row.result_id else 'CLOSED'
+    return dict(resolution=row.resolution, resolved_achievement_id=str(row.result_id) if row.result_id else None,
+                id=str(row.id), portal_id=str(row.portal_id), scholar=row.scholar, kind=row.kind,
                 achievement_id=str(row.achievement_id) if row.achievement_id else None,
-                status=row.status, reason=row.reason, evidence=row.evidence)
+                status=status, reason=row.reason, evidence=row.evidence)
 
 
 def request_router(public_condition):
@@ -92,7 +107,8 @@ def request_router(public_condition):
                     raise HTTPException(409, '请求编号已用于其他申请')
                 return view(previous)
             version = validate(db, t, portal, payload.kind, payload.achievement_id)
-            if db.scalar(select(exists().where(r.c.portal_id == portal_id, r.c.status == 'PENDING',
+            if db.scalar(select(exists().where(r.c.portal_id == portal_id, unfinished(t),
+                         r.c.status.in_(['PENDING', 'ACCEPTED']),
                          r.c.kind == payload.kind, r.c.achievement_id == payload.achievement_id,
                          r.c.evidence == payload.evidence))):
                 raise HTTPException(409, '相同申请正在审核')
@@ -104,11 +120,12 @@ def request_router(public_condition):
     @router.get('/me/portal-requests', summary='本人申请记录或管理员待审队列',
                 **c.contract(c.Page[Ticket], 403, 422, access='申请人或管理员'))
     def queue(page: int = Query(1, ge=1, le=10000), portal_id: int | None = None,
+              stage: Literal['PENDING', 'ACCEPTED', 'FINISHED'] = 'PENDING',
               identity=Depends(auth.current_identity), db=Depends(connection)):
         t = tables()
         r = t['portal_request']
         if identity.role == 'ADMIN':
-            condition = r.c.status == 'PENDING'
+            condition = ~unfinished(t) if stage == 'FINISHED' else (r.c.status == stage) & unfinished(t)
         else:
             condition = r.c.applicant_id == identity.id
         if portal_id is not None:
@@ -121,7 +138,7 @@ def request_router(public_condition):
                  **c.contract(Ticket, 404, 409, 422, access='管理员', write=True))
     def review(key: int, payload: PortalDecision, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
         t = tables()
-        r, p, grant = t['portal_request'], t['scholar_portal'], t['portal_authorization']
+        r = t['portal_request']
         with mutation() as db:
             row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
             if not row:
@@ -132,18 +149,35 @@ def request_router(public_condition):
                 raise HTTPException(409, '该申请已处理，请刷新队列')
             status = 'REJECTED'
             if payload.approve:
-                portal = db.execute(select(p).where(p.c.id == row.portal_id).with_for_update()).one()
-                account = t['account']
-                if not db.scalar(select(grant.c.account_id).select_from(grant.join(account)).where(
-                                 account.c.active.is_(True), account.c.role == 'SCHOLAR', grant.c.portal_id == row.portal_id,
-                                 grant.c.account_id == row.applicant_id).with_for_update()):
-                    raise HTTPException(409, '申请人的授权已失效')
+                portal = authorized_portal(db, t, row)
                 if validate(db, t, portal, row.kind, row.achievement_id) != row.target_version:
                     raise HTTPException(409, '成果版本已更新，请驳回并重新提交')
                 status = 'APPROVED' if row.kind in ('ADD', 'REMOVE') else 'ACCEPTED'
             db.execute(update(r).where(r.c.id == key).values(status=status, reason=payload.reason,
                         reviewer_id=admin.id, decided_at=func.utc_timestamp()))
             audit(db, admin.id, key, 'PORTAL_REQUEST_' + status, entity_type='portal_request')
+            return view(db.execute(ticket_query(t).where(r.c.id == key)).one())
+
+    @router.post('/admin/portal-requests/{key}/resolve', summary='核实已受理的补录和归属纠错线索',
+                 **c.contract(Ticket, 404, 409, 422, access='管理员', write=True))
+    def resolve(key: int, payload: Resolution, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
+        t = tables()
+        r, done = t['portal_request'], t['portal_resolution']
+        with mutation() as db:
+            row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
+            if not row:
+                raise HTTPException(404, '未找到申请')
+            if row.applicant_id == admin.id:
+                raise HTTPException(403, '不能办理自己的申请')
+            if row.status != 'ACCEPTED' or row.kind not in ('NEW', 'CORRECT') or db.scalar(
+                    select(done.c.request_id).where(done.c.request_id == key).with_for_update()):
+                raise HTTPException(409, '该申请不在待核实队列')
+            if payload.confirm:
+                resolve_work(db, t, row, payload, admin.id, public_condition)
+            db.execute(insert(done).values(request_id=key, reviewer_id=admin.id, reason=payload.reason,
+                        achievement_id=payload.achievement_id if payload.confirm else None))
+            action = 'PORTAL_REQUEST_RESOLVED' if payload.confirm else 'PORTAL_REQUEST_CLOSED'
+            audit(db, admin.id, key, action, entity_type='portal_request')
             return view(db.execute(ticket_query(t).where(r.c.id == key)).one())
 
     return router
