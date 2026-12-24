@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CatalogPanel from '../components/CatalogPanel.vue'
+import PortalRequests from '../components/PortalRequests.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
@@ -220,6 +222,8 @@ watch([admin, () => props.client], () => {
 
 <template>
   <section class="reviews">
+    <CatalogPanel v-if="admin && !denied" />
+    <PortalRequests v-if="admin && !denied" />
     <div class="heading">
       <div><div class="eyebrow">Metadata governance</div><h1>去重与来源复核</h1></div>
       <button v-if="admin && client && !denied" class="secondary-button" :disabled="loading || busy" @click="load()">刷新</button>
@@ -277,6 +281,9 @@ watch([admin, () => props.client], () => {
               <section>
                 <h2>本次复核提案</h2>
                 <p>{{ proposedText(selected.proposed.title) }}</p>
+                <p v-if="typeof selected.proposed.score === 'number'">相似度 {{ (selected.proposed.score * 100).toFixed(2) }}%
+                  <span v-if="Array.isArray(selected.proposed.conflicts)">{{ selected.proposed.conflicts.join('、') }}</span>
+                </p>
                 <small>年份 {{ proposedText(selected.proposed.year) }} · 修订 {{ selected.source_revision_id }}</small>
               </section>
             </div>

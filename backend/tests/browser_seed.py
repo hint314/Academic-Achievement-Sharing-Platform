@@ -20,6 +20,9 @@ def seed_browser_data():
             connection.execute(insert(t['account_credential']).values(account_id=account_id, password_hash=auth.password_hash(password)))
             ids[name] = account_id
         actor, source = ensure_context(connection, t)
+        connection.execute(insert(t['data_source']).values(
+            name='专利隔离样本', entry_url='https://patents.google.com/', license_status='APPROVED',
+            access_policy={'scope': 'isolated-fixture'}))
         run = str(uuid.uuid4())
         task = connection.execute(insert(t['ingestion_task']).values(
             source_id=source, requested_by=actor, run_id=run, parameters={'fixture': True},

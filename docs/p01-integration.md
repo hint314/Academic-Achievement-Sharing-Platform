@@ -84,3 +84,42 @@ GET /api/admin/audit-logs?start_at=2026-12-19T16:00:00Z&end_at=2026-12-20T16:00:
 | 6 复核 | [三个管理员接口](p06-reviews.md)已注册 | 正式导航与列表权限已验证，云端审批流程由 11 号复测 |
 | 7 检索 | 默认检索已接入 | 核对审批后公开结果和统计 |
 | 9 前端、11 验收 | 现有页面和回归可用 | 新模块就绪后以可追溯真实记录复验全链路 |
+
+## 三阶段审计汇总
+
+在已配置项目数据库的可信终端，从仓库根进入 backend。用现有管理员会话运行，按提示粘贴同一环境的 aasp_session 值，输入隐藏。无需启动 Web 服务。自动化运行由凭据管理工具向子进程注入 AASP_AUDIT_SESSION，勿把会话写入命令行、仓库或截图。
+
+```powershell
+Set-Location backend
+../.venv/Scripts/python.exe -X utf8 -m app.audit_summary --start-at 2020-01-01T10:00:00Z --end-at 2020-01-01T11:00:00Z
+```
+
+两个时间均必填，使用带时区的 ISO 8601 格式。时间转 UTC 后含起点、不含终点。时间参数错误退出码为 2，会话缺失、失效、非管理员或数据库读取失败返回 1，错误写入标准错误。成功返回 0，标准输出为 JSON。命令复用现有会话校验和管理员权限，按操作和结果在数据库分组，仅读取计数及分组字段。failed 仅计 FAILED，rejected 单列 REJECTED（如登录被拒）。两者都计入 total。
+
+### 脱敏示例与复验
+
+以下输出对应隔离测试 test_boundaries 的合成数据。09:59 和 11:00 的 LOGIN 失败均在范围外，10:00 登录成功和 10:30 导入失败计入。实际命令读取当前配置库，不插入示例记录。
+
+```json
+{
+  "start_at": "2020-01-01T10:00:00+00:00",
+  "end_at": "2020-01-01T11:00:00+00:00",
+  "total": 2,
+  "failed": 1,
+  "rejected": 0,
+  "groups": [
+    {"action": "IMPORT", "result": "FAILED", "count": 1},
+    {"action": "LOGIN", "result": "SUCCESS", "count": 1}
+  ]
+}
+```
+
+在 backend 使用本地隔离测试配置运行以下命令。
+
+```powershell
+../.venv/Scripts/python.exe -X utf8 -m pytest tests/test_audit_query.py tests/test_audit_summary.py tests/test_integration.py -q
+```
+
+空审计表与无匹配窗口均返回三个零计数和空数组。混合样本共 210 条，按每页 100 条核对三页明细，成功、失败和拒绝各 70 条。对账期间应选定无新增写入的历史窗口，分页与汇总使用独立连接。大窗口可能扫描大量历史行，本地功能验收未测云端耗时。
+
+回退时停用命令，移除 audit_summary.py 和对应测试，将 audit_query.py 的窗口条件恢复到原分页函数内。保留二阶段接口和全部历史记录，无数据库或契约变更。
