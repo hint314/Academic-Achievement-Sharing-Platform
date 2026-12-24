@@ -14,14 +14,15 @@ from sqlalchemy import and_, exists, select
 from . import contracts as c
 from .db import connection, tables
 from .search import search_achievements
-from .portal_requests import request_router, visible_ids
-from .discovery import discovery_router
 from .statistics import overview
 from .auth import allowed_origins, router as auth_router
 from .audit_query import router as audit_router
 from .claims import router as claims_router
 from .collection_tasks import router as collection_router
 from .reviews import router as reviews_router
+
+from .portal_requests import request_router, visible_ids
+from .discovery import discovery_router
 
 public_router = APIRouter()
 
@@ -96,8 +97,9 @@ def achievements(
 ):
     t = tables()
     rows, total = search_achievements(
-        db, t, public_condition(t), q=q, achievement_type=achievement_type, institution=institution, source=source,
+        db, t, public_condition(t), q=q, achievement_type=achievement_type,
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
+        institution=institution, source=source,
     )
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
