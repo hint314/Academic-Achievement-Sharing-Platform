@@ -1211,6 +1211,48 @@
         "title": "Message",
         "type": "object"
       },
+      "Network": {
+        "properties": {
+          "collaborators": {
+            "title": "Collaborators",
+            "type": "integer"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ScholarCount"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "sample_size": {
+            "title": "Sample Size",
+            "type": "integer"
+          },
+          "scholar": {
+            "title": "Scholar",
+            "type": "string"
+          },
+          "synthetic_count": {
+            "title": "Synthetic Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scholar",
+          "sample_size",
+          "synthetic_count",
+          "collaborators",
+          "edges",
+          "generated_at"
+        ],
+        "title": "Network",
+        "type": "object"
+      },
       "Page_Account_": {
         "properties": {
           "items": {
@@ -1335,6 +1377,68 @@
         "title": "Page[ClaimSummary]",
         "type": "object"
       },
+      "Page_ScholarCount_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScholarCount"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[ScholarCount]",
+        "type": "object"
+      },
+      "Page_Ticket_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[Ticket]",
+        "type": "object"
+      },
       "Parameters": {
         "additionalProperties": false,
         "properties": {
@@ -1356,6 +1460,27 @@
           "limit"
         ],
         "title": "Parameters",
+        "type": "object"
+      },
+      "PortalDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approve",
+          "reason"
+        ],
+        "title": "PortalDecision",
         "type": "object"
       },
       "PortalEdit": {
@@ -1485,6 +1610,52 @@
           "failed"
         ],
         "title": "Progress",
+        "type": "object"
+      },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "achievement_id": {
+            "anyOf": [
+              {
+                "maximum": 1.8446744073709552e+19,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Id"
+          },
+          "evidence": {
+            "maxLength": 1000,
+            "minLength": 4,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ADD",
+              "REMOVE",
+              "NEW",
+              "CORRECT"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "request_key": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Request Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "evidence",
+          "request_key"
+        ],
+        "title": "Proposal",
         "type": "object"
       },
       "PublicScholar": {
@@ -1878,6 +2049,29 @@
         "title": "ReviewReceipt",
         "type": "object"
       },
+      "ScholarCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "ScholarCount",
+        "type": "object"
+      },
       "Session": {
         "properties": {
           "account": {
@@ -2111,6 +2305,68 @@
         "title": "TaskList",
         "type": "object"
       },
+      "Ticket": {
+        "properties": {
+          "achievement_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Id"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "portal_id": {
+            "title": "Portal Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scholar": {
+            "title": "Scholar",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "portal_id",
+          "scholar",
+          "achievement_id",
+          "kind",
+          "evidence",
+          "status",
+          "reason"
+        ],
+        "title": "Ticket",
+        "type": "object"
+      },
       "YearCount": {
         "properties": {
           "count": {
@@ -2150,6 +2406,28 @@
               "default": "",
               "maxLength": 200,
               "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "institution",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 255,
+              "title": "Institution",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Source",
               "type": "string"
             }
           },
@@ -3748,6 +4026,121 @@
         "x-access": "管理员"
       }
     },
+    "/api/admin/portal-requests/{key}": {
+      "post": {
+        "operationId": "review_api_admin_portal_requests__key__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-AASP-Client",
+            "required": true,
+            "schema": {
+              "const": "web",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "唯一性、状态、幂等键或版本冲突"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "复核门户关联或接收线索",
+        "x-access": "管理员"
+      }
+    },
     "/api/admin/reviews": {
       "get": {
         "operationId": "review_list_api_admin_reviews_get",
@@ -4857,6 +5250,93 @@
         "x-access": "申请人"
       }
     },
+    "/api/me/portal-requests": {
+      "get": {
+        "operationId": "queue_api_me_portal_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "portal_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Portal Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Ticket_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "本人申请记录或管理员待审队列",
+        "x-access": "申请人或管理员"
+      }
+    },
     "/api/me/portals": {
       "get": {
         "operationId": "my_portals_api_me_portals_get",
@@ -5087,6 +5567,175 @@
         "x-access": "门户授权或管理员"
       }
     },
+    "/api/me/portals/{portal_id}/requests": {
+      "post": {
+        "operationId": "propose_api_me_portals__portal_id__requests_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portal_id",
+            "required": true,
+            "schema": {
+              "title": "Portal Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-AASP-Client",
+            "required": true,
+            "schema": {
+              "const": "web",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "唯一性、状态、幂等键或版本冲突"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "提交门户展示变更或成果线索",
+        "x-access": "已认领学者"
+      }
+    },
+    "/api/scholars": {
+      "get": {
+        "operationId": "scholars_api_scholars_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ScholarCount_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "检索有公开成果的学者",
+        "x-access": "公开"
+      }
+    },
     "/api/scholars/{scholar_id}": {
       "get": {
         "operationId": "scholar_detail_api_scholars__scholar_id__get",
@@ -5134,6 +5783,85 @@
           }
         },
         "summary": "按学者 ID 查询公开门户",
+        "x-access": "公开"
+      }
+    },
+    "/api/scholars/{scholar_id}/network": {
+      "get": {
+        "operationId": "network_api_scholars__scholar_id__network_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scholar_id",
+            "required": true,
+            "schema": {
+              "title": "Scholar Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 18446744073709551615,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Field Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "institution",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 255,
+              "title": "Institution",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Network"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "学者合作统计与双次以上合作边",
         "x-access": "公开"
       }
     },

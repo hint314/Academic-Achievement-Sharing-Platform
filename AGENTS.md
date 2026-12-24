@@ -39,3 +39,7 @@
 架构、接口、关键约束或验证方式实质变化后，自动同步本文件并说明。多人涉及同一规则时，约定一人整合。
 
 1 号维护 [后端接入与回退](docs/p01-integration.md)。采集和成果复核路由已在 create_app() 内注册，测试直接使用默认应用。执行器手动启动，见 [README](README.md#管理员采集任务)。临时路由用 create_app(router) 隔离验证，禁止重复注册。新增迁移按岗位号 101–111、两位序号 01–99 和用途命名，保留已应用文件。
+
+## 独立本地副本
+
+本分支以 7ce21d6 为基线，不连接团队数据库。先看 [本地验收范围](docs/specs.md#独立本地副本验收范围)。discovery.py 按公开署名统计，portal_requests.py 仅管理门户展示和线索。使用隔离库应用 103_01，合入前协调编号，核对 8、9 号的统计与检索入口。改动后补跑 backend/tests/test_local_extension.py 和 frontend/tests/local-extension.spec.ts。

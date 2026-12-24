@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PortalRequests from '../components/PortalRequests.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
@@ -220,6 +221,7 @@ watch([admin, () => props.client], () => {
 
 <template>
   <section class="reviews">
+    <PortalRequests v-if="admin && !denied" />
     <div class="heading">
       <div><div class="eyebrow">Metadata governance</div><h1>去重与来源复核</h1></div>
       <button v-if="admin && client && !denied" class="secondary-button" :disabled="loading || busy" @click="load()">刷新</button>

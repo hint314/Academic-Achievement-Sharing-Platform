@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScholarFinder from '../components/ScholarFinder.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type Achievement, type Statistics } from '../api'
@@ -6,6 +7,7 @@ import { accessNames, detailLink, updated } from '../research'
 
 const route = useRoute()
 const router = useRouter()
+const institution = ref(''), source = ref('')
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access = ref('')
 // 页面仍为单选。分享链接可含多个主领域，保留其并集直到用户主动换选。
 const field = ref<string | string[]>('')
@@ -23,6 +25,7 @@ onMounted(async () => {
 
 function search() {
   const query = {
+    institution: institution.value.trim() || undefined, source: source.value.trim() || undefined,
     q: q.value.trim() || undefined, achievement_type: kind.value || undefined,
     field_id: field.value || undefined,
     year: year.value || undefined, open_access: access.value || undefined,
@@ -39,6 +42,7 @@ function paginate(target: number) {
 }
 
 function clearFilters() {
+  institution.value = source.value = ''
   q.value = kind.value = field.value = year.value = access.value = ''
   sort.value = 'newest'
   search()
@@ -51,6 +55,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   const param = (key: string) => typeof route.query[key] === 'string' ? route.query[key] : ''
   q.value = param('q').slice(0, 200)
   kind.value = Object.hasOwn(typeNames, param('achievement_type')) ? param('achievement_type') : ''
+  institution.value = param('institution')
+  source.value = param('source')
   const ids = route.query.field_id
   field.value = Array.isArray(ids) ? ids.map(id => id ?? '') : param('field_id')
   access.value = Object.hasOwn(accessNames, param('open_access')) ? param('open_access') : ''
@@ -61,6 +67,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   busy.value = true
   error.value = ''
   const params = new URLSearchParams({ q: q.value, page: String(page.value), page_size: '10', sort: sort.value })
+  if (institution.value) params.set('institution', institution.value)
+  if (source.value) params.set('source', source.value)
   if (kind.value) params.set('achievement_type', kind.value)
   if (Array.isArray(field.value)) {
     for (const id of field.value) params.append('field_id', id)
@@ -116,7 +124,16 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
         </select>
         <button type="button" @click="clearFilters">清空筛选</button>
       </div>
+      <details class="extras" :open="!!(route.query.institution || route.query.source)">
+        <summary>按机构或来源筛选</summary>
+        <div class="filters">
+          <input v-model="institution" maxlength="255" aria-label="署名机构" placeholder="署名机构名称">
+          <input v-model="source" maxlength="100" aria-label="数据来源" placeholder="来源名称，如 OpenAlex">
+          <button type="submit" :disabled="busy">应用条件</button>
+        </div>
+      </details>
     </form>
+    <ScholarFinder />
     <div class="record-grid">
       <section aria-label="检索结果">
         <h2 class="list-title">检索结果 <small v-if="!busy && !error">{{ total }} 项</small></h2>
@@ -158,6 +175,9 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 </template>
 
 <style scoped>
+.extras { margin: 12px 0; }
+.extras summary { cursor: pointer; }
+.extras input { max-width: 100%; min-width: 0; }
 .field-select {
   width: min(16rem, 100%);
   min-width: 0;
