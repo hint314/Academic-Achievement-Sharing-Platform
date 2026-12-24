@@ -49,3 +49,7 @@
 ## 分类与多类型元数据
 
 先看 [第四阶段开发记录](docs/specs.md#第四阶段开发记录)。新增迁移 103_03、103_04。catalog.py 管理领域，registry.py 处理核准来源的元数据批次，matching.py 和 identity_review.py 分别负责成果和学者匹配。保留原采集和检索默认行为。变动后运行 test_catalog.py、test_reviews.py、local-extension.spec.ts 和契约校验。十万条基准仅在隔离库显式执行。
+
+## 统计快照
+
+统计分组与可选版本校验见 [统计快照隔离实验](docs/specs.md#统计快照隔离实验)。常规迁移不变。触发器脚本仅供隔离测试，勿接入启动、部署或采集流程。
