@@ -1,6 +1,6 @@
 """默认应用采集任务和故障演练。每个场景独立保存来源限频记录，只使用本地固定样本。"""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from threading import Barrier
 from uuid import uuid4
@@ -17,6 +17,7 @@ from factories import WEB, create_account, csrf, login, name
 
 PATH = '/api/admin/collection-tasks'
 SOURCES = '/api/admin/collection-sources'
+REAL_FETCH = {'openalex': collect.fetch_openalex, 'dblp': collect.fetch_dblp}
 
 
 @pytest.fixture
@@ -78,6 +79,177 @@ def dblp_payload(payload):
     with db.engine().begin() as conn:
         _, source = collect.ensure_context(conn, db.tables(), 'dblp')
     return dict(payload, source_id=str(source), request_key=uuid4().hex)
+
+
+@pytest.fixture
+def schedule_clock(monkeypatch):
+    now = [datetime(2026, 12, 24, 9, 59)]
+    monkeypatch.setattr(collect, 'now', lambda: now[0])
+    monkeypatch.setenv('AASP_SCHEDULER_ENABLED', '1')
+
+    def advance(seconds):
+        now[0] += timedelta(seconds=seconds)
+
+    return advance
+
+
+def test_schedule_due_window_restart_and_manual(admin, payload, monkeypatch, schedule_clock):
+    first = create(admin, payload)
+    second = create(admin, dblp_payload(payload))
+    task = db.tables()['ingestion_task']
+    with db.engine().begin() as conn:
+        conn.execute(update(task).where(task.c.id.in_([int(first['task_id']), int(second['task_id'])]))
+                     .values(scheduled_at=collect.now() + timedelta(minutes=1)))
+    requests = []
+
+    def fetch(key, *_):
+        requests.append(key)
+        return [], True
+
+    monkeypatch.setattr(worker, 'fetch_page', fetch)
+    assert not worker.schedule_once() and requests == []
+    schedule_clock(60)
+    assert worker.schedule_once()
+    assert not worker.schedule_once()
+    db.engine().dispose()
+    schedule_clock(59)
+    assert not worker.schedule_once()
+    assert detail(admin, first)['status'] == 'SUCCEEDED'
+    assert detail(admin, second) == second and requests == ['openalex']
+    assert worker.run_once() and requests == ['openalex', 'dblp']
+
+
+def test_schedule_concurrent_and_disabled(admin, payload, monkeypatch, schedule_clock):
+    create(admin, payload)
+    create(admin, dblp_payload(payload))
+    requests = []
+
+    def fetch(key, *_):
+        requests.append(key)
+        return [], True
+
+    monkeypatch.setattr(worker, 'fetch_page', fetch)
+    with monkeypatch.context() as m:
+        m.delenv('AASP_SCHEDULER_ENABLED')
+        assert not worker.schedule_once() and not requests
+    gate = Barrier(2)
+
+    def trigger(_):
+        gate.wait(timeout=10)
+        return worker.schedule_once()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(trigger, range(2))) == [False, True]
+    assert len(requests) == 1
+    schedule_clock(60)
+    monkeypatch.setenv('AASP_SCHEDULER_ENABLED', '0')
+    assert not worker.schedule_once() and len(requests) == 1
+    monkeypatch.setenv('AASP_SCHEDULER_ENABLED', '1')
+    assert worker.schedule_once() and requests == ['openalex', 'dblp']
+
+
+def test_schedule_pause_resume_and_expired_lease(admin, payload, monkeypatch, schedule_clock):
+    job = create(admin, payload)
+    offsets = []
+
+    def fetch(key, params, offset):
+        offsets.append(offset)
+        return [sample(offset + 1)], offset == 1
+
+    monkeypatch.setattr(worker, 'fetch_page', fetch)
+    assert worker.schedule_once()
+    first = detail(admin, job)
+    assert first['status'] == 'RUNNING' and first['processed'] == 1
+    paused = control(admin, first, 'pauses')
+    schedule_clock(60)
+    assert not worker.schedule_once() and offsets == [0]
+    control(admin, paused, 'resumptions')
+    # 只完成认领即中断，租约到期后由新的调度进程继续。
+    old = worker.claim(window=collect.now().isoformat(timespec='minutes'))
+    assert old
+    db.engine().dispose()
+    schedule_clock(60)
+    assert not worker.schedule_once() and offsets == [0]
+    schedule_clock(30)
+    assert worker.schedule_once() and not worker.step(*old)
+    done = detail(admin, job)
+    assert (done['run_id'], done['status'], done['processed']) == (job['run_id'], 'SUCCEEDED', 2)
+    assert offsets == [0, 1]
+
+
+def test_schedule_pause_during_fetch_rejects_late_page(admin, payload, monkeypatch, schedule_clock):
+    job = create(admin, payload)
+    offsets = []
+
+    def fetch(key, params, offset):
+        offsets.append(offset)
+        if len(offsets) == 1:
+            control(admin, detail(admin, job), 'pauses')
+        return [sample(1)], True
+
+    monkeypatch.setattr(worker, 'fetch_page', fetch)
+    assert worker.schedule_once()
+    paused = detail(admin, job)
+    assert paused['status'] == 'PAUSED' and paused['processed'] == 0
+    schedule_clock(60)
+    assert not worker.schedule_once() and offsets == [0]
+    control(admin, paused, 'resumptions')
+    assert worker.schedule_once() and offsets == [0, 0]
+    assert detail(admin, job)['processed'] == 1
+
+
+@pytest.mark.parametrize('action,status', [('pauses', 'PAUSED'), ('stops', 'STOPPED')])
+def test_schedule_control_after_reservation(admin, payload, monkeypatch, schedule_clock, action, status):
+    job = create(admin, payload)
+    owned = worker.owned
+    checks = []
+
+    def intervene(conn, task_id, owner):
+        checks.append(task_id)
+        if len(checks) == 2:
+            # 第一次事务已提交，模拟管理员抢在本轮派发前操作。
+            with db.engine().connect() as other:
+                assert worker.service.find(other, task_id).checkpoint['request_after']
+            control(admin, detail(admin, job), action)
+        return owned(conn, task_id, owner)
+
+    monkeypatch.setattr(worker, 'owned', intervene)
+    monkeypatch.setattr(worker, 'fetch_page', lambda *_: pytest.fail('控制操作生效后仍发起请求'))
+    assert worker.schedule_once()
+    current = detail(admin, job)
+    assert current['status'] == status and current['processed'] == 0
+    schedule_clock(60)
+    assert not worker.schedule_once()
+
+
+@pytest.mark.parametrize('source', ['openalex', 'dblp'])
+def test_schedule_rate_limit_no_busy_retry(admin, payload, monkeypatch, schedule_clock, source):
+    if source == 'dblp':
+        payload = dblp_payload(payload)
+    first = create(admin, payload)
+    second = create(admin, dict(payload, request_key=uuid4().hex))
+    calls = []
+
+    def fetch(request):
+        calls.append(collect.now())
+        if len(calls) == 1:
+            return httpx.Response(429, headers={'Retry-After': '120'})
+        return httpx.Response(200, json={'results': [], 'result': {'hits': {'hit': []}}})
+
+    client = httpx.Client
+    monkeypatch.setattr(collect, 'network_proxy', lambda: None)
+    monkeypatch.setattr(httpx, 'Client', lambda **kw: client(transport=httpx.MockTransport(fetch)))
+    monkeypatch.setattr(collect, 'fetch_' + source, REAL_FETCH[source])
+    assert worker.schedule_once()
+    failed = detail(admin, first)
+    assert (failed['status'], failed['error_code']) == ('FAILED', 'RATE_LIMITED')
+    db.engine().dispose()
+    for delta in (0, 60, 59):
+        schedule_clock(delta)
+        assert not worker.schedule_once() and len(calls) == 1
+    schedule_clock(1)
+    assert worker.schedule_once() and len(calls) == 2
+    assert detail(admin, second)['status'] == 'SUCCEEDED' and detail(admin, first) == failed
 
 
 def test_source_queue_survives_restart_and_skips_throttled_head(admin, payload, monkeypatch):
