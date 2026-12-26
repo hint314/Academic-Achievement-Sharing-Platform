@@ -60,8 +60,9 @@ def resolve_work(db, t, row, payload, actor, public_condition):
     old, new = people[previous], people[portal.scholar_id]
     if old.orcid or new.name.strip().casefold() != author.raw_name.strip().casefold():
         raise HTTPException(409, '原学者已有 ORCID 或原始姓名与申请人不符，需另行核查')
-    if new.institution_id and any(org and org != new.institution_id for org in
-                                  (author.institution_id, old.institution_id)):
+    # 申请人未填写机构时，原署名与原学者之间的冲突仍需人工核实。
+    institutions = {author.institution_id, old.institution_id, new.institution_id} - {None}
+    if len(institutions) > 1:
         raise HTTPException(409, '署名机构不一致，需另行核查')
     save_correction(db, t, row.id, work, author, new.id, actor)
 

@@ -90,3 +90,51 @@ def test_revoked_can_only_close(owner, admin_client):
     result = admin_client.post(path, json=dict(confirm=False, reason='授权已撤回')).json()
     assert result['status'] == 'CLOSED' and not result['resolved_achievement_id']
     assert result in client.get('/api/me/portal-requests').json()['items']
+
+
+def test_superseded_display_request(owner, admin_client, work):
+    client, _ = owner
+    person = portal()
+    approve(admin_client, submit(client, person))
+    assert ingest(work) == 'published'
+    target = client.get('/api/achievements', params={'q': work['title']}).json()['items'][0]['id']
+
+    def propose(kind):
+        response = client.post('/api/me/portals/' + person['portal_id'] + '/requests', json=dict(
+            kind=kind, achievement_id=target, evidence=uuid4().hex, request_key=uuid4().hex))
+        assert response.status_code == 200
+        return '/api/admin/portal-requests/' + response.json()['id']
+
+    decision = dict(approve=True, reason='已核实申请')
+    older = propose('ADD')
+    assert admin_client.post(propose('ADD'), json=decision).status_code == 200
+    assert admin_client.post(propose('REMOVE'), json=decision).status_code == 200
+    assert admin_client.post(older, json=decision).status_code == 409
+    assert client.get('/api/scholars/' + person['scholar_id']).json()['items'] == []
+    rejected = admin_client.post(older, json=dict(approve=False, reason='已被后续申请替代'))
+    assert rejected.json()['status'] == 'REJECTED'
+
+
+def test_conflicting_institutions_with_unknown_applicant(owner, admin_client, work):
+    client, _ = owner
+    person = portal()
+    approve(admin_client, submit(client, person))
+    assert ingest(work) == 'published'
+    target = client.get('/api/achievements', params={'q': work['title']}).json()['items'][0]['id']
+    public = '/api/achievements/' + target
+    before = client.get(public).json()
+    author = before['authors'][0]
+    path = accepted(client, admin_client, person, 'CORRECT', target)
+    t = db.tables()
+    s, rel = t['scholar'], t['achievement_scholar']
+    with db.engine().begin() as conn:
+        orgs = [conn.execute(t['institution'].insert().values(name=name)).inserted_primary_key[0]
+                for name in ('原学者所在机构', '署名所在机构')]
+        conn.execute(update(s).where(s.c.id == person['scholar_id']).values(name=author['name']))
+        conn.execute(update(s).where(s.c.id == author['id']).values(institution_id=orgs[0]))
+        conn.execute(update(rel).where(rel.c.achievement_id == target).values(institution_id=orgs[1]))
+    result = admin_client.post(path, json=dict(confirm=True, reason='核对原始署名',
+        achievement_id=target, previous_scholar_id=author['id'], expected_version=before['version']))
+    assert result.status_code == 409
+    after = client.get(public).json()
+    assert after['version'] == before['version'] and after['authors'][0]['id'] == author['id']

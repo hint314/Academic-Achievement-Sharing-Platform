@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { get, write, type Detail } from '../api'
+import { ApiError, get, write, type Detail } from '../api'
 import { auth } from '../auth'
 
 const props = defineProps<{ portal?: string }>()
@@ -23,8 +23,12 @@ async function refresh(next = 1, action?: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   error.value = notice.value = ''
+  let saved = false
   try {
-    if (action) await action()
+    if (action) {
+      await action()
+      saved = true
+    }
     const query = new URLSearchParams({ page: String(next) })
     if (props.portal) query.set('portal_id', props.portal)
     else query.set('stage', stage.value)
@@ -35,7 +39,18 @@ async function refresh(next = 1, action?: () => Promise<void>) {
     total.value = result.total
     page.value = next
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '请求失败，请刷新重试'
+    if (saved || (e instanceof ApiError && [401, 403].includes(e.status))) {
+      // 写入已成功或权限变化时，不再允许操作旧列表。
+      rows.value = []
+      total.value = 0
+      page.value = next
+    }
+    if (e instanceof ApiError && [404, 409].includes(e.status)) {
+      preview.value = {}
+      previous.value = {}
+    }
+    error.value = saved ? '列表更新失败，请点击“刷新申请”查看最新结果，无需重复提交。'
+      : e instanceof Error ? e.message : '请求失败，请刷新重试'
   } finally { busy.value = false }
 }
 function switchStage() {
