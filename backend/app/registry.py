@@ -1,4 +1,5 @@
 """按获准来源导入公开元数据，禁止通过上传参数修改来源许可。"""
+from collections import Counter
 import hashlib
 import json
 import re
@@ -13,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select, update
 
 from . import auth, collect, quality
-from .catalog import Id, catalog_mutation, contract
-from .claims import Input, audit
+from .catalog import Id, contract
+from .claims import Input, audit, verified_mutation
 from .db import connection, tables
 from .matching import candidate, norm
 from .identity_review import match_person, register_identity
@@ -86,6 +87,17 @@ def facts(entry):
                 institutions={norm(p.name): norm(p.institution) for p in people if p.institution})
 
 
+def valid_orcid(value):
+    # Contributor 已检查分段格式，校验位只能排除录入错误，不能证明身份。
+    if not value or not value.isascii():
+        return False
+    digits = value.replace('-', '')
+    total = 0
+    for digit in digits[:-1]:
+        total = (total + int(digit)) * 2
+    return digits[-1] == '0123456789X'[(12 - total % 11) % 11]
+
+
 def publish(db, t, entry, data, field, raw_id, revision, actor):
     kind = entry.kind
     details = dict(source_identifiers=[entry.external_id], registry_venue=entry.venue,
@@ -101,16 +113,22 @@ def publish(db, t, entry, data, field, raw_id, revision, actor):
         canonical_key=data['key'] if kind != 'award' else None, year=entry.year, abstract_text=entry.abstract, primary_field_id=field,
         type_details=details, publication_status='PUBLISHED', published_at=now(),
         source_author_names=data['names'])).inserted_primary_key[0]
+    identifiers = Counter(p.orcid for p in entry.contributors if p.orcid)
+    scholars = t['scholar']
     for order, person in enumerate(entry.contributors, 1):
         org = t['institution']
         orgs = db.scalars(select(org.c.id).where(org.c.name == person.institution,
                           org.c.active.is_(True)).limit(2)).all() if person.institution else []
         institution = orgs[0] if len(orgs) == 1 else None
-        match = match_person(db, t, person, entry, field, institution)
+        # 同一编号在一条成果中出现多次时不抢占归属，只保留原始证据。
+        orcid = person.orcid if identifiers[person.orcid] == 1 and valid_orcid(person.orcid) else None
+        existing = db.execute(select(scholars).where(scholars.c.orcid == orcid).with_for_update()).first() if orcid else None
+        match = match_person(db, t, person, entry, field, institution, existing)
         if match and match['state'] == 'AUTO':
             scholar = match['candidate_id']
         else:
-            scholar = db.execute(insert(t['scholar']).values(name=person.name, institution_id=institution,
+            scholar = db.execute(insert(scholars).values(name=person.name, institution_id=institution,
+                                 orcid=orcid if existing is None else None,
                                  public_affiliation=person.institution)).inserted_primary_key[0]
             db.execute(insert(t['scholar_portal']).values(scholar_id=scholar, public=True))
         contribution = db.execute(insert(t['achievement_scholar']).values(achievement_id=key, scholar_id=scholar,
@@ -194,7 +212,7 @@ def sources(db=Depends(connection)):
 def ingest_batch(batch: Batch, actor=Depends(auth.require_csrf)):
     t = tables()
     f, s = t['research_field'], t['data_source']
-    with catalog_mutation(actor) as db:
+    with verified_mutation(actor) as db:
         source = db.execute(select(s).where(s.c.id == batch.source_id, s.c.enabled.is_(True),
                             s.c.license_status == 'APPROVED').with_for_update()).first()
         if not source:

@@ -217,3 +217,52 @@ def test_catalog_revocation_after_authentication(admin, monkeypatch, change, exp
     with db.engine().connect() as conn:
         assert not conn.scalar(select(t['research_field'].c.id).where(t['research_field'].c.code == 'revoked'))
         assert not conn.scalar(select(t['audit_log'].c.id).where(t['audit_log'].c.action == 'FIELD_EDIT'))
+
+
+def test_import_orcid_chain(admin):
+    fid = field(admin, '工程')['id']
+    item = EXAMPLES[1]
+    sid = source(item)
+    person = dict(name='同一学者', institution='研究院', orcid='0000-0002-1825-0097')
+    t = db.tables()
+    with db.engine().begin() as conn:
+        conn.execute(insert(t['institution']).values(name=person['institution']))
+
+    def publish(number, title, author, partner):
+        entry = dict(item, number=number, external_id=number, title=title,
+                     contributors=[author, dict(name=partner)])
+        response = send(admin, sid, fid, entry)
+        assert response.status_code == 200, response.text
+        assert response.json()[0]['status'] == 'published'
+        detail = admin.get('/api/achievements/'+response.json()[0]['achievement_id']).json()
+        assert person['orcid'] not in str(detail)
+        return detail['authors'][0]['id']
+
+    first = publish('A1', '空间研究', person, '合作甲')
+    pending = publish('A2', '材料研究', person, '合作乙')
+    assert pending != first
+    assert admin.get(ROOT+'/identities').json()[0]['candidate'] == first
+    assert publish('A3', '力学研究', person, '合作甲') == first
+    assert admin.get(ROOT+'/identities?state=AUTO').json()[0]['candidate'] == first
+    assert publish('A4', '光学研究', dict(person, name='冲突姓名', institution=None), '合作丙') != first
+    with db.engine().connect() as conn:
+        s = t['scholar']
+        assert conn.scalars(select(s.c.id).where(s.c.orcid == person['orcid'])).all() == [int(first)]
+
+
+def test_unreliable_orcid_kept_only_as_evidence(admin):
+    fid = field(admin, '控制')['id']
+    item = EXAMPLES[1]
+    sid = source(item)
+    repeated = '0000-0002-1825-0097'
+    invalid = '0000-0002-1825-0098'
+    authors = [dict(name=name, orcid=value) for name, value in
+               [('甲', repeated), ('乙', repeated), ('丙', invalid)]]
+    result = send(admin, sid, fid, dict(item, contributors=authors))
+    assert result.status_code == 200, result.text
+    s, rel = db.tables()['scholar'], db.tables()['achievement_scholar']
+    with db.engine().connect() as conn:
+        assert not conn.scalar(select(s.c.id).where(s.c.orcid.in_([repeated, invalid])))
+        evidence = conn.scalars(select(rel.c.evidence_source).where(
+            rel.c.achievement_id == result.json()[0]['achievement_id']).order_by(rel.c.author_order)).all()
+        assert [e['orcid'] for e in evidence] == [repeated, repeated, invalid]
