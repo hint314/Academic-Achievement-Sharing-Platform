@@ -191,6 +191,8 @@ def blockers_for(row, kind=None):
         problems.append('TARGET_MISSING')
     if row.current_merged_into_id is not None:
         problems.append('TARGET_MERGED')
+    if kind == 'CANDIDATE_DUPLICATE' and (row.normalized_payload or {}).get('blocked'):
+        problems.append('MAPPING_CONFLICT')
     if (kind == 'CANDIDATE_DUPLICATE' and row.mapped_achievement_id is not None
             and row.mapped_achievement_id != row.target_id):
         problems.append('MAPPING_CONFLICT')
@@ -375,13 +377,31 @@ def approve_source_change(db, t, row, actor_id, payload):
     return new_version
 
 
+def only_field_changes(db, t, achievement, proposal):
+    # 普通来源的审核不依赖辅助领域。版本缺档或混入其他修订都保持冲突。
+    previous = proposal.get('target_version')
+    if proposal.get('policy') != 'source_review' or not str(previous).isascii() or not str(previous).isdigit():
+        return False
+    start = int(previous)
+    if not 0 < start < achievement.version:
+        return False
+    revision = t['achievement_revision']
+    versions = db.scalars(select(revision.c.aggregate_version).where(
+        revision.c.achievement_id == achievement.id,
+        revision.c.aggregate_version.between(start + 1, achievement.version),
+        revision.c.rule_version == 'catalog-v1', revision.c.reason == '维护辅助领域',
+    ).with_for_update()).all()
+    return len(versions) == achievement.version - start
+
+
 def approve_duplicate(db, t, row, actor_id, payload, *, automatic=False):
     achievement = db.execute(select(t['achievement']).where(
         t['achievement'].c.id == row.target_id
     ).with_for_update()).one()
     target_version = row.normalized_payload.get('target_version')
-    if target_version and (str(achievement.version) != target_version or
-                           achievement.publication_status != 'PUBLISHED' or achievement.merged_into_id):
+    if target_version and (achievement.publication_status != 'PUBLISHED' or achievement.merged_into_id or
+                           (str(achievement.version) != target_version and
+                            not only_field_changes(db, t, achievement, row.normalized_payload))):
         raise HTTPException(409, '候选成果已变化，请重新核对')
     rule = 'catalog-match-v2' if automatic else 'manual-review-v1'
     mapping = t['achievement_source']

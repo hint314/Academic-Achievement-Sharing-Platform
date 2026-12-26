@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import InstitutionRanking from '../components/InstitutionRanking.vue'
 import SampleRelations from '../components/SampleRelations.vue'
 import { get, typeNames, type Statistics } from '../api'
 
@@ -83,6 +84,7 @@ const distributions = computed(() => {
       </div>
       <p class="definition">统计口径 · {{ stats.definition }}</p>
     </template>
+    <InstitutionRanking v-if="stats" />
     <SampleRelations />
   </article>
 </template>

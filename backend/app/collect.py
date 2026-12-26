@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import httpx
 from sqlalchemy import insert, select, update
 
-from . import quality
+from . import matching, quality
 from .db import ROOT, engine, load_environment, tables
 from .quality_reconcile import import_issues
 
@@ -265,26 +265,36 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
         return 'review_required'
     doi = work['doi']
     achievements = t['achievement']
-    match = db.execute(select(achievements.c.id).where(
-        achievements.c.achievement_type == 'paper', achievements.c.canonical_key == doi
-    )).scalar() if doi else None
-    # New provenance for an already published DOI requires review instead of silently changing it.
+    authorships = work.get('authorships') or []
+    names = [(a.get('author') or {}).get('display_name') for a in authorships]
+    venue = (work.get('primary_location') or {}).get('source') or {}
+    evidence = dict(title=title, year=year, key=doi, names=names,
+                    venue=venue.get('display_name'), abstract=None)
+    # 采集来源没有登记批次的人工核准，达到自动关联阈值也须由审核人确认。
+    match = matching.paper_keys(db, achievements, {doi}).get(doi) if doi else None
+    if match or (not doi and os.getenv('AASP_PAPER_MATCHING') == '1'):
+        # 仅比较可用的摘要，不将来源全文复制到复核或公开字段。
+        abstract = work.get('abstract')
+        facts = dict(evidence, abstract=abstract if isinstance(abstract, str) and len(abstract) <= 6000 else None)
+        hit = matching.candidate(db, t, 'paper', facts, synthetic, exact_only=bool(doi))
+        if hit:
+            match = hit['target']
+            evidence.update(hit, matching_rule='catalog-match-v2', policy='source_review')
+        elif match:
+            evidence.update(decision='review', conflicts=['同编号记录不可自动关联'], blocked=True)
     if match:
         db.execute(insert(t['etl_record_result']).values(
             source_revision_id=revision, rule_version=rule, status='REVIEW_REQUIRED',
-            achievement_id=match, normalized_payload={'title': title}, issues=['CANDIDATE_DUPLICATE'],
+            achievement_id=match, normalized_payload=evidence, issues=['CANDIDATE_DUPLICATE'],
         ))
         return 'review_required'
     field_id = field_for_work(db, t, work, source_key)
-    location = work.get('primary_location') or {}
-    venue = location.get('source') or {}
     details = {'doi': doi, 'source_identifiers': [external_id], 'journal_or_conference': venue.get('display_name'),
                'publication_date': work.get('publication_date'), 'publication_type': work.get('type')}
-    authorships = work.get('authorships') or []
     achievement_id = db.execute(insert(achievements).values(
         title=title, achievement_type='paper', year=year, type_details=details, canonical_key=doi,
         primary_field_id=field_id, publication_status='PUBLISHED', published_at=now(),
-        source_author_names=[(a.get('author') or {}).get('display_name') for a in authorships],
+        source_author_names=names,
         open_access_status={True: 'OPEN', False: 'CLOSED'}.get((work.get('open_access') or {}).get('is_oa'), 'UNKNOWN'), synthetic=synthetic,
     )).inserted_primary_key[0]
     save_authors(db, t, achievement_id, source_id, authorships, source_key)

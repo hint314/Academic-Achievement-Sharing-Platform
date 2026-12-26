@@ -1,6 +1,7 @@
 """OpenAlex 新增批次的事务写入。只接纳质量校验通过且没有已知身份冲突的论文。"""
 from sqlalchemy import select
 
+from app.matching import paper_keys
 from app.collect import SOURCES, TAXONOMY_VERSION, now
 
 RULE = SOURCES['openalex']['rule']
@@ -23,8 +24,7 @@ def unseen(db, t, source, candidates, batch_ids, batch_dois, dedup):
     raw, papers = t['source_record'], t['achievement']
     ids = mapped(db, raw, {w['id'] for w, _ in candidates}, 'external_id', 'id',
                  raw.c.source_id == source)
-    dois = mapped(db, papers, {w['doi'] for w, _ in candidates}, 'canonical_key', 'id',
-                  papers.c.achievement_type == 'paper')
+    dois = paper_keys(db, papers, {w['doi'] for w, _ in candidates})
     result = []
     for w, payload in candidates:
         if w['id'] in ids:
