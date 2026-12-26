@@ -1,4 +1,5 @@
 """管理员维护分类和成果的辅助领域。"""
+from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,6 +15,23 @@ public_router = APIRouter()
 router = APIRouter(prefix='/api/admin/catalog', dependencies=[
     Depends(auth.browser_write_protection), Depends(auth.require_admin)])
 Id = Annotated[int, Field(ge=1, le=2**64-1)]
+
+
+@contextmanager
+def catalog_mutation(actor):
+    # 路由鉴权和写入使用不同事务，重新锁定当前账号与会话，避免撤权后继续提交。
+    t = tables()
+    account, session = t['account'], t['auth_session']
+    with mutation() as db:
+        role = db.scalar(select(account.c.role).select_from(account.join(session)).where(
+            account.c.id == actor.id, account.c.active.is_(True),
+            session.c.token_hash == actor.token_hash, session.c.expires_at > auth.now(),
+        ).with_for_update(read=True))
+        if role is None:
+            raise HTTPException(401, '登录已失效，请重新登录')
+        if role != 'ADMIN':
+            raise HTTPException(403, '此操作需要管理员权限')
+        yield db
 
 
 class FieldEdit(Input):
@@ -66,7 +84,7 @@ def save_field(payload: FieldEdit, actor=Depends(auth.require_csrf)):
     f = tables()['research_field']
     values = payload.model_dump(exclude={'id', 'version'})
     values['aliases'] = list(dict.fromkeys(payload.aliases))
-    with mutation() as db:
+    with catalog_mutation(actor) as db:
         def lock(key):
             row = db.execute(select(f).where(f.c.id == key, f.c.active.is_(True)).with_for_update()).first()
             if not row:
@@ -123,7 +141,7 @@ def get_links(key: Id, db=Depends(connection)):
 def save_links(key: Id, payload: Links, actor=Depends(auth.require_csrf)):
     t = tables()
     f, link, a = t['research_field'], t['achievement_field'], t['achievement']
-    with mutation() as db:
+    with catalog_mutation(actor) as db:
         work = work_row(db, t, key, True)
         if payload.version != work.version:
             raise HTTPException(409, '成果已变化，请重新读取')

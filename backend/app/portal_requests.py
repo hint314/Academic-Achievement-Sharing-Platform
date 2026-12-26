@@ -150,6 +150,11 @@ def request_router(public_condition):
             status = 'REJECTED'
             if payload.approve:
                 portal = authorized_portal(db, t, row)
+                # 展示按申请编号取最新批准项，不能把已被替代的旧单标成已生效。
+                if row.kind in ('ADD', 'REMOVE') and db.scalar(select(exists().where(
+                        r.c.portal_id == row.portal_id, r.c.achievement_id == row.achievement_id,
+                        r.c.status == 'APPROVED', r.c.id > row.id))):
+                    raise HTTPException(409, '已有更新的展示决定，请驳回这条旧申请')
                 if validate(db, t, portal, row.kind, row.achievement_id) != row.target_version:
                     raise HTTPException(409, '成果版本已更新，请驳回并重新提交')
                 status = 'APPROVED' if row.kind in ('ADD', 'REMOVE') else 'ACCEPTED'

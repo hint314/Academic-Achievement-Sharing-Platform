@@ -7,8 +7,8 @@ from pydantic import Field
 from sqlalchemy import insert, select, update
 
 from . import auth
-from .catalog import Id, contract
-from .claims import Input, audit, mutation
+from .catalog import Id, catalog_mutation, contract
+from .claims import Input, audit
 from .db import connection, tables
 from .matching import norm
 from .portal_resolution import save_correction
@@ -81,7 +81,7 @@ def register_identity(router):
     def decide(key: Id, payload: IdentityDecision, actor=Depends(auth.require_csrf)):
         t = tables()
         r, rel, work, person = (t[k] for k in ('catalog_identity','achievement_scholar','achievement','scholar'))
-        with mutation() as db:
+        with catalog_mutation(actor) as db:
             row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
             if not row:
                 raise HTTPException(404, '候选不存在')

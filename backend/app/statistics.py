@@ -2,7 +2,10 @@
 from collections import Counter
 from datetime import datetime, timezone
 
+from pydantic import ValidationError
 from sqlalchemy import func, select, text
+
+from .contracts import Statistics
 
 METRIC = 'public.achievements'
 VERSION = 'primary-field-v2'
@@ -34,6 +37,22 @@ def _public_revision(db, tables):
     return [epoch, int(changes) - epoch]
 
 
+def _usable_snapshot(row, revision):
+    if not isinstance(row.basis_revisions, dict) or row.basis_revisions.get('public') != revision:
+        return False
+    try:
+        data = Statistics.model_validate(row.result_payload, strict=True)
+    except ValidationError:
+        return False
+    fields = {item.key: item.count for item in data.by_field}
+    years = {item.year: item.count for item in data.by_year}
+    # 未知年份不进入年度分布，类型与主领域必须各自覆盖全部样本。
+    return (len(fields) == len(data.by_field) and len(years) == len(data.by_year)
+            and all(n > 0 for n in (*fields.values(), *years.values(), *data.by_type.values()))
+            and sum(years.values()) <= data.total == row.sample_size
+            == sum(fields.values()) == sum(data.by_type.values()))
+
+
 def overview(db, tables, condition):
     a, field = tables['achievement'], tables['research_field']
     dimensions = (a.c.achievement_type, a.c.year, a.c.primary_field_id)
@@ -43,9 +62,11 @@ def overview(db, tables, condition):
     revision = _public_revision(db, tables)
     version_key = VERSION if revision is None else 'primary-field-v3'
     previous = db.execute(
-        select(snapshots.c.result_payload, snapshots.c.basis_revisions)
+        select(snapshots.c.result_payload, snapshots.c.basis_revisions, snapshots.c.sample_size)
         .where(snapshots.c.metric_key == METRIC, snapshots.c.definition_version == version_key,
-               snapshots.c.created_at >= timestamp.replace(hour=0, minute=0, second=0, microsecond=0))
+               snapshots.c.period_start == now.date(), snapshots.c.period_end == now.date(),
+               func.json_type(snapshots.c.filters) == 'OBJECT', func.json_length(snapshots.c.filters) == 0,
+               snapshots.c.created_at.between(timestamp.replace(hour=0, minute=0, second=0, microsecond=0), timestamp))
         .order_by(snapshots.c.created_at.desc(), snapshots.c.id.desc()).limit(1)
     ).first()
 
@@ -59,7 +80,7 @@ def overview(db, tables, condition):
             .select_from(a.join(field, a.c.primary_field_id == field.c.id)).where(condition)
         ).one()
         revision = {'size': size, 'fingerprint': fingerprint}
-    if previous and previous.basis_revisions.get('public') == revision:
+    if previous and _usable_snapshot(previous, revision):
         return dict(previous.result_payload, generated_at=now.isoformat())
 
     # 先按整数领域 ID 聚合，避免把领域名称和版本带入每条记录的分组。
