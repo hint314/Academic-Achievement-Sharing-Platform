@@ -34,7 +34,7 @@ def compare(left, right):
     authors = {norm(n) for n in left['names']} - {''}
     other = {norm(n) for n in right['names']} - {''}
     overlap = len(authors & other) / max(1, len(authors | other))
-    gap = abs(left['year'] - right['year']) if right['year'] else None
+    gap = abs(left['year'] - right['year']) if left['year'] and right['year'] else None
     year = {0: 1, 1: .6}.get(gap, 0)
     source = similarity(left['venue'], right['venue'])
     strong = left['key'] and left['key'] == right['key']
@@ -59,15 +59,28 @@ def compare(left, right):
     return score, reasons
 
 
-def candidate(db, t, kind, data, synthetic):
+def paper_keys(db, papers, keys):
+    """按论文强标识批量定位，保留未公开及已合并记录的唯一键保护。"""
+    if not keys:
+        return {}
+    return dict(db.execute(select(papers.c.canonical_key, papers.c.id).where(
+        papers.c.achievement_type == 'paper', papers.c.canonical_key.in_(keys))).all())
+
+
+def candidate(db, t, kind, data, synthetic, *, exact_only=False):
     a = t['achievement']
     key = data['key'] if kind != 'award' else None
     stmt = select(a).where(a.c.achievement_type == kind, a.c.synthetic == synthetic,
                            a.c.publication_status == 'PUBLISHED', a.c.merged_into_id.is_(None))
     exact = db.execute(stmt.where(a.c.canonical_key == key)).first() if key else None
+    if exact_only and not exact:
+        return None
     # 即使有强标识，也先做冲突检查。标题前缀只用于缩小弱标识比较范围。
+    # 旧批次允许缺失年份，不能对空值做减法或给年份相似度加分。
+    year = data['year']
+    years = a.c.year.between(year-1, year+1) if year else a.c.year.is_(None)
     rows = [exact] if exact else db.execute(stmt.where(
-        a.c.year.between(data['year']-1, data['year']+1),
+        years,
         a.c.title.startswith(data['title'][:4], autoescape=True)).order_by(a.c.id).limit(101)).all()
     results = []
     for row in rows:

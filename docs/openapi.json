@@ -1426,6 +1426,34 @@
         "title": "IdentityDecision",
         "type": "object"
       },
+      "InstitutionRank": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count",
+          "rank"
+        ],
+        "title": "InstitutionRank",
+        "type": "object"
+      },
       "Link": {
         "properties": {
           "label": {
@@ -2028,6 +2056,33 @@
           "items"
         ],
         "title": "PublicScholar",
+        "type": "object"
+      },
+      "Ranking": {
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstitutionRank"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sample_size": {
+            "title": "Sample Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "sample_size",
+          "generated_at"
+        ],
+        "title": "Ranking",
         "type": "object"
       },
       "Registration": {
@@ -7354,6 +7409,26 @@
           }
         },
         "summary": "全库公开成果统计",
+        "x-access": "公开"
+      }
+    },
+    "/api/statistics/institutions": {
+      "get": {
+        "operationId": "institutions_api_statistics_institutions_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ranking"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "公开非模拟成果的署名机构排名",
         "x-access": "公开"
       }
     }
