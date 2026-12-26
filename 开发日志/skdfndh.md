@@ -258,3 +258,7 @@ MySQL 8.0.45 先应用主线 7 份迁移，写入旧领域，再应用 103_02～
 额外用隔离 MySQL 和 TestClient 发布两条合成成果，首次查询生成一份 V2 快照。保留版本依据，将快照样本量、总量和各分组计数都改为 1。下一次查询返回 2，快照数增至 2。再次查询仍返回 2，快照数保持 2，验证重算和复用。
 
 在 backend 目录运行 `python -m pytest tests/test_p03_manual.py tests/test_catalog.py tests/test_statistics_v2.py tests/test_statistics_cache.py tests/test_reviews.py tests/test_public_chain.py -q --tb=short`，48 项通过（含上述 6 项），耗时 63.52 秒。Starlette 的 httpx 弃用警告仍存在。契约核对 45 条路径、50 个操作一致。本轮未跑前端或全部后端套件，未使用云端数据。
+
+## 2026-12-26 ｜ 03 ｜ 工程验收与审查记录汇总
+
+[工程验收入口](../docs/p03-acceptance.md)区分 PR #39 全量回归与 PR #40 三次修正。此前基于 e2f0f7f 的 14 项复演耗时 24.93 秒。固定 b0457e0 的五段代码，完成[四轮提示词对照](../docs/p03-review/comparison.md)。[独立练习](../docs/p03-review/exercise.md)、[原始静态答卷](../docs/p03-review/submission.md)与[核验](../docs/p03-review/verification.md)分开留存。历史练习不重复计入修正次数，CodeArts 和真实快照压测仍待补证。
