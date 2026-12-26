@@ -40,6 +40,9 @@ def _public_revision(db, tables):
 def _usable_snapshot(row, revision):
     if not isinstance(row.basis_revisions, dict) or row.basis_revisions.get('public') != revision:
         return False
+    if isinstance(revision, dict):
+        if revision.get("size") != row.sample_size:
+            return False
     try:
         data = Statistics.model_validate(row.result_payload, strict=True)
     except ValidationError:
