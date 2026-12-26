@@ -4,6 +4,9 @@ CREATE TABLE search_page (
     id BIGINT UNSIGNED PRIMARY KEY,
     year SMALLINT UNSIGNED NULL,
     terms MEDIUMTEXT NOT NULL,
+    -- 短文本走可变长列，长署名仍按完整原文匹配。
+    short_terms VARCHAR(1024) GENERATED ALWAYS AS (IF(CHAR_LENGTH(terms)<=1024,terms,NULL)) STORED,
+    INDEX ix_short_probe (short_terms(1)),
     ascii_only BOOLEAN GENERATED ALWAYS AS (LENGTH(terms) = CHAR_LENGTH(terms)) STORED,
     INDEX ix_page_year (year DESC, id ASC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -18,9 +18,15 @@ def _rebuild(conn, tables, ids):
 
 
 def index_new_record(conn, tables, achievement_id):
+    index_new_records(conn, tables, [achievement_id])
+
+
+def index_new_records(conn, tables, achievement_ids):
     # 仅处理本事务刚分配的主键。已有成果的修正交由独立短事务锁定队列后重算。
     if 'search_dirty' in tables:
-        _rebuild(conn, tables, [achievement_id])
+        ids = list(achievement_ids)
+        for offset in range(0, len(ids), 500):
+            _rebuild(conn, tables, ids[offset:offset + 500])
 
 
 def drain_batch(engine, tables, limit=100):

@@ -2,6 +2,7 @@
 from sqlalchemy import select
 
 from app.matching import paper_keys
+from app.search_delta import index_new_records
 from app.collect import SOURCES, TAXONOMY_VERSION, now
 
 RULE = SOURCES['openalex']['rule']
@@ -172,3 +173,5 @@ def publish(db, t, context, batch, uri):
     for name, rows in [('achievement_source', links), ('etl_record_result', results),
                        ('achievement_revision', snapshots), ('outbox_event', events), ('audit_log', audit)]:
         add(db, t[name], rows)
+    # 来源和署名均已写入，投影与批次检查点共享同一事务。
+    index_new_records(db, t, paper_ids.values())
