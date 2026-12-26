@@ -20,7 +20,8 @@ def score_identity(left, right):
         return bool(left.get(key) and left[key] == right.get(key))
     def conflict(key):
         return bool(left.get(key) and right.get(key) and not same(key))
-    a, b = left['coauthors'], right['coauthors']
+    a = {name for name in left["coauthors"] if name.strip()}
+    b = {name for name in right["coauthors"] if name.strip()}
     x, y = left['fields'], right['fields']
     features = dict(orcid=int(same('orcid')), institution=int(same('institution')),
                     name=int(bool(left['names'] & right['names'])), domain=int(same('domain')),
