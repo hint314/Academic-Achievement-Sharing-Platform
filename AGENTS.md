@@ -52,6 +52,10 @@
 
 先看 [第四阶段开发记录](docs/specs.md#第四阶段开发记录)。新增迁移 103_03、103_04。catalog.py 管理领域，registry.py 处理核准来源的元数据批次，matching.py 和 identity_review.py 分别负责成果和学者匹配。保留原采集和检索默认行为。变动后运行 test_catalog.py、test_reviews.py、local-extension.spec.ts 和契约校验。十万条基准仅在隔离库显式执行。
 
+## P0 隔离验收
+
+见[机构排名、审计与匹配](docs/p03-p0.md)。修改机构统计时核对公开条件、多机构去重及模拟过滤。无 DOI 弱匹配只在独立进程用 AASP_PAPER_MATCHING=1 验证，勿改变旧批次对账环境。audit_append_only.sql 限独立库显式测试，禁止接入共享迁移。普通回归运行 tests/test_p03_p0.py。检索人工标注与词项预检分开记录。
+
 ## 统计快照
 
 统计分组与可选版本校验见 [统计快照隔离实验](docs/specs.md#统计快照隔离实验)。常规迁移不变。触发器脚本仅供隔离测试，勿接入启动、部署或采集流程。

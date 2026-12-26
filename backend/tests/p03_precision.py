@@ -1,4 +1,5 @@
 """显式运行，使用独立库和冻结的本地 OpenAlex 题名词项标签。"""
+from collections import Counter
 import hashlib
 import json
 import os
@@ -31,6 +32,22 @@ def test_title_precision(fresh_mysql, client, monkeypatch):
         ids = {str(k): v['source_identifiers'][0].split('/')[-1]
                for k, v in conn.execute(select(a.c.id, a.c.type_details))}
     print('入库公开成果', len(ids))
+    # 直接从原始署名按机构外部编号计数，不沿用接口聚合查询。
+    counts = Counter()
+    for row in rows:
+        counts.update({org['id'] for author in row['authorships'] for org in author['institutions']})
+    with db.engine().connect() as conn:
+        org = t['institution']
+        keys = dict(conn.execute(select(org.c.id, org.c.external_key)).all())
+    assert set(keys.values()) == set(counts) and len(keys) == len(counts)
+    ranking = client.get('/api/statistics/institutions').json()
+    assert ranking['sample_size'] == len(rows)
+    ordered = sorted(keys, key=lambda k: (-counts[keys[k]], k))[:20]
+    assert [int(r['id']) for r in ranking['items']] == ordered
+    for item in ranking['items']:
+        n = counts[keys[int(item['id'])]]
+        assert item['count'] == n and item['rank'] == 1 + sum(v > n for v in counts.values())
+    print('机构数、去重关联数、榜首数量', len(keys), sum(counts.values()), max(counts.values()))
     expected = json.loads(Path(__file__).with_name('p03_results.json').read_text(encoding='utf8'))
     assert labels['queries'].keys() == expected.keys()
     assert len(ids) == 500

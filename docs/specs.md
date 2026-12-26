@@ -10,8 +10,8 @@
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签与跨来源争议处理 |
 | FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性评估 |
-| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | 机构排名和合作图目前使用固定样例，尚未接入真实数据 |
-| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py、audit_summary.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，[只读命令](p01-integration.md#三阶段审计汇总)按时间窗口汇总操作与结果，认领回归覆盖审计失败回滚 | 持续监控与存储层日志保护验证 |
+| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | [机构排名与学者网络](../backend/app/discovery.py)按公开条件查询。总览另保留独立的固定样例用于撤权演示 |
+| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py、audit_summary.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，[只读命令](p01-integration.md#三阶段审计汇总)按时间窗口汇总操作与结果，认领回归覆盖审计失败回滚 | 持续监控与正式库授权证据待补。[隔离库日志保护](p03-p0.md)已验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
 
@@ -140,6 +140,10 @@ python contract.py
 ```
 
 十万条基准只测本地 TestClient 到 MySQL 的常用题名检索，不含外网、云存储、并发写入与真实分布。前缀召回可能漏掉改写与跨语言弱标识，回归样本不能推断泛化准确率。目前没有一键撤销已确认关联的操作，回退代码须保留迁移、原始证据和已有决定。分类历史记录不能替代历史统计快照。正式部署前协调 103_03、103_04 编号和新增索引构建窗口。
+
+## P0 隔离验收
+
+FR-10～15、31、36 的匹配条件、机构统计接口和审计测试见[专项核验](p03-p0.md)。GET /api/statistics/institutions 返回 items、sample_size 和 generated_at，按全时段公开且非模拟成果计算，最多展示 20 家有效机构。无 DOI 弱匹配为显式实验，默认保持旧批次口径。FR-27～29 的 20 条冻结查询已完成人工盲标，本地 Precision@10 为 0.980（196/200）。
 
 ## 统计快照隔离实验
 
