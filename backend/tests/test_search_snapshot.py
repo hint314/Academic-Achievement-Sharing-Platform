@@ -62,6 +62,20 @@ def test_equivalent_results(fresh_mysql, client, work):
     assert ready() and pages() == expected
 
 
+def test_long_authorship_keeps_last_name(indexed, work, client):
+    item = dict(work, id=work['id'] + '91', title='Extended contributor list')
+    item['authorships'] = [
+        {'author': {'id': f'https://openalex.org/A{9300000+i}',
+                    'display_name': 'Contributor ' + str(i) + 'x' * 55}, 'institutions': []}
+        for i in range(20)
+    ]
+    item['authorships'][-1]['author']['display_name'] = 'Tail Author'
+    assert ingest(item) == 'published' and ready()
+    with db.engine().connect() as conn:
+        assert conn.exec_driver_sql('SELECT COUNT(*) FROM search_page WHERE short_terms IS NULL').scalar() == 1
+    assert client.get('/api/achievements', params={'q': 'Tail Author'}).json()['total'] == 1
+
+
 def test_rename_and_rollback(indexed, client):
     scholar = indexed['scholar']
     with db.engine().connect() as conn:

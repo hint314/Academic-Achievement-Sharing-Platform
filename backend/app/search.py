@@ -25,12 +25,15 @@ def snapshot_available(db, tables):
         return False
 
 
-def snapshot_match(columns, keyword):
-    native = columns.terms.contains(keyword, autoescape=True)
+def snapshot_match(db, columns, keyword):
+    # 在同一可重复读快照内探测长行。只要存在溢出便走完整列，避免漏检。
+    terms = columns.terms
+    if 'short_terms' in columns and db.scalar(select(columns.id).where(columns.short_terms.is_(None)).limit(1)) is None:
+        terms = columns.short_terms
+    native = terms.contains(keyword, autoescape=True)
     if not keyword.isascii():
         return native
-    # 原列已按 MySQL 的规则折叠纯 ASCII。字面查找保留 % 和 _ 的原义。
-    literal = func.locate(keyword.lower().encode('ascii'), cast(columns.terms, BINARY)) > 0
+    literal = func.locate(keyword.lower().encode('ascii'), cast(terms, BINARY)) > 0
     return case((columns.ascii_only, literal), else_=native)
 
 
@@ -49,7 +52,7 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
     base = achievement
     if simple and snapshot_available(db, tables):
         base = matching = tables['search_page']
-        conditions = [snapshot_match(base.c, keyword)] if keyword else []
+        conditions = [snapshot_match(db, base.c, keyword)] if keyword else []
     elif keyword:
         # 先合并命中的成果 ID，避免为每条成果重复查作者，并保留精确计数。
         title_hits = select(achievement.c.id).where(achievement.c.title.contains(keyword, autoescape=True))
