@@ -45,13 +45,13 @@ async def private_response_headers(request, call_next):
     return response
 
 
-def public_condition(t):
+def public_condition(t, *, reader=None):
     a, link, raw, source = (t[name] for name in ('achievement', 'achievement_source', 'source_record', 'data_source'))
-    permitted_source = exists(
-        select(link.c.achievement_id)
-        .select_from(link.join(raw).join(source))
-        .where(link.c.achievement_id == a.c.id, source.c.license_status == 'APPROVED')
-    )
+    linked = select(link.c.achievement_id).where(link.c.achievement_id == a.c.id)
+    # 仅在同一可重复读快照、所有来源均获许可时，非空外键可保证每条关联都有合法来源。
+    if reader is None or reader.scalar(select(exists().where(source.c.license_status != 'APPROVED'))):
+        linked = linked.select_from(link.join(raw).join(source)).where(source.c.license_status == 'APPROVED')
+    permitted_source = exists(linked)
     return and_(a.c.publication_status == 'PUBLISHED', a.c.merged_into_id.is_(None), permitted_source)
 
 
@@ -99,8 +99,10 @@ def achievements(
     db=Depends(connection),
 ):
     t = tables()
-    visible = public_condition(t)
-    if include_secondary and field_id:
+    db.execution_options(isolation_level="REPEATABLE READ")
+    visible = public_condition(t, reader=db)
+    secondary_filter = bool(include_secondary and field_id)
+    if secondary_filter:
         link = t['achievement_field']
         extra = select(link.c.achievement_id).where(link.c.field_id.in_(field_id))
         a = t['achievement']
@@ -109,7 +111,7 @@ def achievements(
     rows, total = search_achievements(
         db, t, visible, q=q, achievement_type=achievement_type,
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
-        institution=institution, source=source,
+        institution=institution, source=source, secondary_filter=secondary_filter,
     )
     return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
