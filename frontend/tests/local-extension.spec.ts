@@ -157,3 +157,41 @@ test('跨领域翻页保留重复编号和筛选条件', async ({ page }) => {
   await expect(page).not.toHaveURL(/include_secondary/)
   await expect(page).toHaveURL(/field_id=21&field_id=34/)
 })
+
+test('真实来源复核：驳回题名修订、批准重复来源并核对公开详情与审计', async ({ page }) => {
+  await login(page, process.env.AASP_E2E_ADMIN!)
+  await page.goto('/admin/reviews')
+  for (const step of [
+    { title: 'AASP pending title correction', button: '驳回并保留原版', status: 'REJECTED',
+      action: 'ETL_REVIEW_REJECT', reason: '隔离库核对后保留原始题名', sources: 1 },
+    { title: 'AASP duplicate DOI', button: '批准并合并来源', status: 'PASSED',
+      action: 'ETL_REVIEW_APPROVE', reason: '已核实两条记录的 DOI 相同', sources: 2 },
+  ]) {
+    const row = page.getByRole('article').filter({ hasText: step.title })
+    await row.getByRole('button', { name: '查看详情' }).click()
+    await row.getByLabel('复核说明').fill(step.reason)
+    await row.getByRole('button', { name: step.button, exact: true }).click()
+    const written = page.waitForResponse(r => r.request().method() === 'POST'
+      && /\/api\/admin\/reviews\/\d+\/actions$/.test(r.url()))
+    await row.getByRole('button', { name: '确认' + step.button, exact: true }).click()
+    const response = await written
+    expect(response.status()).toBe(200)
+    const receipt = await response.json()
+    expect(receipt.status).toBe(step.status)
+    await expect(row.locator('.result')).toContainText(step.reason)
+    await page.reload()
+    await page.getByLabel('复核状态').selectOption(step.status)
+    await row.getByRole('button', { name: '查看详情' }).click()
+    await expect(row.locator('.result')).toContainText(step.reason)
+    const detail = await (await page.request.get('/api/admin/reviews/' + receipt.id)).json()
+    expect(detail).toMatchObject({ status: step.status, version: receipt.version, review_reason: step.reason })
+    const work = await (await page.request.get('/api/achievements/' + detail.current.id)).json()
+    expect(work.title).toBe('AASP browser fixture paper')
+    expect(work.sources.map((source: { name: string }) => source.name).sort())
+      .toEqual(step.sources === 1 ? ['OpenAlex'] : ['DBLP', 'OpenAlex'])
+    const audit = await (await page.request.get('/api/admin/audit-logs?page_size=100')).json()
+    expect(audit.items.filter((item: { entity_type: string; entity_id: string; action: string }) =>
+      item.entity_type === 'etl_review' && item.entity_id === receipt.id && item.action === step.action)).toHaveLength(1)
+    await page.getByLabel('复核状态').selectOption('REVIEW_REQUIRED')
+  }
+})

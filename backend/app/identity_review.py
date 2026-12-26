@@ -7,8 +7,8 @@ from pydantic import Field
 from sqlalchemy import insert, select, update
 
 from . import auth
-from .catalog import Id, catalog_mutation, contract
-from .claims import Input, audit
+from .catalog import Id, contract
+from .claims import Input, audit, verified_mutation
 from .db import connection, tables
 from .matching import norm
 from .portal_resolution import save_correction
@@ -31,14 +31,10 @@ def score_identity(left, right):
     return round(score, 6), features, blocked
 
 
-def match_person(db, t, person, entry, field, institution):
-    # 缺少可靠 ORCID 时即使其余特征全中也只有 0.65，直接独立建档。
-    if not person.orcid:
-        return None
-    s, rel, work = t['scholar'], t['achievement_scholar'], t['achievement']
-    match = db.execute(select(s).where(s.c.orcid == person.orcid).with_for_update()).first()
+def match_person(db, t, person, entry, field, institution, match):
     if not match:
         return None
+    rel, work = t['achievement_scholar'], t['achievement']
     ids = select(rel.c.achievement_id).where(rel.c.scholar_id == match.id)
     rows = db.execute(select(work.c.primary_field_id, rel.c.raw_name, rel.c.scholar_id, rel.c.evidence_source)
         .select_from(work.join(rel)).where(work.c.id.in_(ids), work.c.publication_status == 'PUBLISHED',
@@ -81,7 +77,7 @@ def register_identity(router):
     def decide(key: Id, payload: IdentityDecision, actor=Depends(auth.require_csrf)):
         t = tables()
         r, rel, work, person = (t[k] for k in ('catalog_identity','achievement_scholar','achievement','scholar'))
-        with catalog_mutation(actor) as db:
+        with verified_mutation(actor) as db:
             row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
             if not row:
                 raise HTTPException(404, '候选不存在')

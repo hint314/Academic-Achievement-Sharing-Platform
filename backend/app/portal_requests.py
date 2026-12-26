@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, insert, select, update
 
 from . import auth, contracts as c
-from .claims import Input, audit, mutation
+from .claims import Input, audit, verified_mutation
 from .db import connection, tables
 from .portal_resolution import Resolution, authorized_portal, resolve_work
 
@@ -98,7 +98,7 @@ def request_router(public_condition):
         r = t['portal_request']
         if identity.role != 'SCHOLAR':
             raise HTTPException(403, '仅限已认领学者')
-        with mutation() as db:
+        with verified_mutation(identity) as db:
             portal = auth.require_portal_access(portal_id, identity, db, lock=True)
             previous = db.execute(ticket_query(t).where(r.c.applicant_id == identity.id,
                                   r.c.request_key == payload.request_key)).first()
@@ -110,7 +110,8 @@ def request_router(public_condition):
             if db.scalar(select(exists().where(r.c.portal_id == portal_id, unfinished(t),
                          r.c.status.in_(['PENDING', 'ACCEPTED']),
                          r.c.kind == payload.kind, r.c.achievement_id == payload.achievement_id,
-                         r.c.evidence == payload.evidence))):
+                         # 新成果尚无目标编号，须按线索区分不同补录申请。
+                         r.c.evidence == payload.evidence if payload.kind == 'NEW' else True))):
                 raise HTTPException(409, '相同申请正在审核')
             key = db.execute(insert(r).values(portal_id=portal_id, applicant_id=identity.id,
                              target_version=version, **payload.model_dump())).inserted_primary_key[0]
@@ -139,7 +140,7 @@ def request_router(public_condition):
     def review(key: int, payload: PortalDecision, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
         t = tables()
         r = t['portal_request']
-        with mutation() as db:
+        with verified_mutation(identity) as db:
             row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
             if not row:
                 raise HTTPException(404, '未找到申请')
@@ -168,7 +169,7 @@ def request_router(public_condition):
     def resolve(key: int, payload: Resolution, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
         t = tables()
         r, done = t['portal_request'], t['portal_resolution']
-        with mutation() as db:
+        with verified_mutation(identity) as db:
             row = db.execute(select(r).where(r.c.id == key).with_for_update()).first()
             if not row:
                 raise HTTPException(404, '未找到申请')

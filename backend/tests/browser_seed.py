@@ -29,6 +29,7 @@ def seed_browser_data():
         )).inserted_primary_key[0]
         work = {
             'id': 'https://openalex.org/W999999991234560', 'title': 'AASP browser fixture paper',
+            'doi': 'https://doi.org/10.1234/aasp-browser-fixture',
             'type': 'article', 'publication_year': 2025, 'publication_date': '2025-01-01',
             'primary_topic': {'id': 'https://openalex.org/T1', 'display_name': 'Fixture topic'},
             'open_access': {'is_oa': True}, 'primary_location': {},
@@ -36,6 +37,19 @@ def seed_browser_data():
                                       'display_name': 'Fixture Researcher'}, 'institutions': []}],
         }
         assert import_record(connection, t, work, task, run, source, actor, synthetic=True) == 'published'
+        # 同来源修订走真实采集校验，供浏览器核对驳回后原公开版本和审计记录。
+        changed = dict(work, title='AASP pending title correction')
+        assert import_record(connection, t, changed, task, run, source, actor, synthetic=True) == 'review_required'
+        # 第二条来自不同来源，避免在共享公开样本上制造两个同名来源链接。
+        _, dblp = ensure_context(connection, t, 'dblp')
+        other_run = str(uuid.uuid4())
+        other_task = connection.execute(insert(t['ingestion_task']).values(
+            source_id=dblp, requested_by=actor, run_id=other_run, parameters={'fixture': True},
+        )).inserted_primary_key[0]
+        duplicate = dict(id='https://dblp.org/rec/test/browser-fixture', title='AASP duplicate DOI',
+                         type='article', publication_year=2025, doi=work['doi'], authorships=[])
+        assert import_record(connection, t, duplicate, other_task, other_run, dblp, actor,
+                             source_key='dblp', synthetic=True) == 'review_required'
         portal = connection.execute(select(t['scholar_portal'].c.id)).scalar_one()
         claim = connection.execute(insert(t['claim_application']).values(
             portal_id=portal, applicant_id=ids['browser_scholar'], request_key=uuid.uuid4().hex, status='APPROVED',

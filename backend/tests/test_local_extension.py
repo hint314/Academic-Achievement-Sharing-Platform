@@ -55,6 +55,9 @@ def test_requests(owner, admin_client, work):
         item = response.json()
         assert client.post(path, json=payload).json() == item
         assert client.post(path, json=dict(payload, request_key=uuid4().hex)).status_code == 409
+        if kind != 'NEW':
+            changed = dict(payload, evidence='另一份补充说明', request_key=uuid4().hex)
+            assert client.post(path, json=changed).status_code == 409
         review = '/api/admin/portal-requests/' + item['id']
         assert client.post(review, json=decision).status_code == 403
         assert item in admin_client.get('/api/me/portal-requests').json()['items']
