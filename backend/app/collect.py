@@ -14,6 +14,7 @@ from sqlalchemy import insert, select, update
 from . import matching, quality
 from .db import ROOT, engine, load_environment, tables
 from .quality_reconcile import import_issues
+from .search_delta import index_new_record
 
 TAXONOMY_VERSION = 'openalex-import-v1'
 SOURCES = {
@@ -315,6 +316,7 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
     db.execute(insert(t['outbox_event']).values(achievement_id=achievement_id, aggregate_version=1, event_type='UPSERT'))
     db.execute(insert(t['audit_log']).values(actor_id=actor_id, entity_type='achievement', entity_id=achievement_id,
                                            action='IMPORT', trace_id=run_id, details={'source_record_id': str(raw_id)}))
+    index_new_record(db, t, achievement_id)
     return 'published'
 
 
