@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select, update
 
 from . import auth, collect, quality
-from .catalog import Id, contract
-from .claims import Input, audit, mutation
+from .catalog import Id, catalog_mutation, contract
+from .claims import Input, audit
 from .db import connection, tables
 from .matching import candidate, norm
 from .identity_review import match_person, register_identity
@@ -118,8 +118,12 @@ def publish(db, t, entry, data, field, raw_id, revision, actor):
                    evidence_source={'source_record_id': str(raw_id), 'orcid': person.orcid,
                                     'public_domain': person.public_domain})).inserted_primary_key[0]
         if match:
-            db.execute(insert(t['catalog_identity']).values(**match, contribution_id=contribution,
-                       original_id=scholar, source_record_id=raw_id))
+            identity_id = db.execute(insert(t['catalog_identity']).values(
+                **match, contribution_id=contribution, original_id=scholar,
+                source_record_id=raw_id)).inserted_primary_key[0]
+            if match['state'] == 'AUTO':
+                audit(db, actor, identity_id, 'IDENTITY_AUTO', entity_type='catalog_identity',
+                      achievement_id=str(key), source_record_id=str(raw_id))
     db.execute(insert(t['achievement_source']).values(achievement_id=key, source_record_id=raw_id,
                match_method='REGISTRY_ID', source_values=data))
     db.execute(insert(t['achievement_revision']).values(achievement_id=key, aggregate_version=1,
@@ -190,7 +194,7 @@ def sources(db=Depends(connection)):
 def ingest_batch(batch: Batch, actor=Depends(auth.require_csrf)):
     t = tables()
     f, s = t['research_field'], t['data_source']
-    with mutation() as db:
+    with catalog_mutation(actor) as db:
         source = db.execute(select(s).where(s.c.id == batch.source_id, s.c.enabled.is_(True),
                             s.c.license_status == 'APPROVED').with_for_update()).first()
         if not source:

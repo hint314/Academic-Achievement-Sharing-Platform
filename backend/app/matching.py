@@ -41,6 +41,9 @@ def compare(left, right):
     abstract = 0 if strong else similarity(left['abstract'], right['abstract'])
     score = 1.0 if strong else round(.45*title + .25*overlap + .1*year + .1*source + .1*abstract, 10)
     reasons = []
+    # 姓名是证据字典的键，同名署名会丢失一对一关系，强编号也不能消除歧义。
+    if score >= .75 and (len(authors) != len(left['names']) or len(other) != len(right['names'])):
+        reasons.append('同名或无效署名需核对')
     if strong and (title < .75 or not year or (authors and other and not overlap)):
         reasons.append('同编号来源冲突')
     if title >= .9 and authors and other and overlap < .2:

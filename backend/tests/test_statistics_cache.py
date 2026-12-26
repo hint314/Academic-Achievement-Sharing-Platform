@@ -73,3 +73,30 @@ def test_missing_trigger_falls_back(stats_cache, client, work):
         conn.exec_driver_sql('DROP TRIGGER rev_data_source_update')
         conn.execute(update(db.tables()['data_source']).values(license_status='DENIED'))
     assert read(client)['total'] == 0
+
+
+@pytest.mark.parametrize('problem', ['filtered', 'wrong_total', 'wrong_field', 'bad_basis', 'wrong_year', 'missing_key'])
+def test_invalid_snapshot_is_rebuilt(stats_cache, client, work, problem):
+    assert ingest(work) == 'published'
+    payload = read(client)
+    changes = {}
+    if problem == 'filtered':
+        changes['filters'] = {'year': 1900}
+        payload['by_field'][0]['label'] = '筛选快照'
+    elif problem == 'wrong_year':
+        payload['by_year'] = [{'year': 2020, 'count': 2}]
+    elif problem == 'missing_key':
+        del payload['by_type']
+    elif problem == 'wrong_total':
+        payload['total'] = 99
+    elif problem == 'wrong_field':
+        payload['by_field'][0]['count'] = 99
+    else:
+        changes['basis_revisions'] = []
+    with db.engine().begin() as conn:
+        conn.execute(update(db.tables()['statistics_snapshot']).values(result_payload=payload, **changes))
+    result = read(client)
+    assert result['total'] == result['by_field'][0]['count'] == 1
+    assert result['by_field'][0]['label'] != '筛选快照'
+    assert sum(item['count'] for item in result['by_year']) <= 1
+    assert sum(result['by_type'].values()) == 1

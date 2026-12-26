@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import insert, update
+from sqlalchemy import delete, insert, select, update
 from app import db
 from app.main import app
 from app.matching import compare, decision
@@ -121,7 +121,7 @@ def test_review(admin):
     assert run(title='独立未关联成果')['status'] == 'published'
 
 
-def test_identities(admin):
+def test_identities(admin, monkeypatch):
     person = dict(name='研究者甲', orcid='0000-0002-1825-0097', institution='机构甲')
     base = dict(orcid=person['orcid'], names={'甲'}, institution=1, coauthors={'乙'}, fields={1}, domain='example.org')
     assert score_identity(base, base) == (1, dict(orcid=1, institution=1, name=1, domain=1, coauthors=1, fields=1), False)
@@ -144,7 +144,31 @@ def test_identities(admin):
         assert result.status_code == 200, result.text
         key = result.json()[0]['achievement_id']
         if action_name == 'AUTO':
-            assert admin.get(path+'?state=AUTO').json()[0]['score'] == .9
+            automatic = admin.get(path+'?state=AUTO').json()[0]
+            assert automatic['score'] == .9
+            log = t['audit_log']
+            with db.engine().connect() as conn:
+                events = conn.execute(select(log).where(log.c.entity_type == 'catalog_identity',
+                    log.c.entity_id == int(automatic['id']), log.c.action == 'IDENTITY_AUTO')).all()
+            assert len(events) == 1 and events[0].actor_id
+            assert person['orcid'] not in str(events[0].details)
+
+            from app import registry
+            original_audit = registry.audit
+
+            def unavailable(conn, actor, entity, action, **details):
+                if action == 'IDENTITY_AUTO':
+                    raise RuntimeError('模拟自动关联审计失败')
+                original_audit(conn, actor, entity, action, **details)
+
+            monkeypatch.setattr(registry, 'audit', unavailable)
+            failed = dict(entry, title='回滚验证项目', external_id='R4', number='R4')
+            with pytest.raises(RuntimeError, match='模拟自动关联审计失败'):
+                send(admin, sid, fid, failed)
+            with db.engine().connect() as conn:
+                assert not conn.scalar(select(t['source_record'].c.id).where(t['source_record'].c.external_id == 'R4'))
+                assert not conn.scalar(select(t['achievement'].c.id).where(t['achievement'].c.title == failed['title']))
+            assert len(admin.get(path+'?state=AUTO').json()) == 1
         else:
             pending = admin.get(path).json()[0]
             assert pending['score'] == .70
@@ -157,3 +181,39 @@ def test_identities(admin):
         assert person['orcid'] not in str(detail)
         author = detail['authors'][0]
         assert (author['id'] == str(scholar)) == (action_name != 'SEPARATE')
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_ambiguous_authors_need_review(admin, reverse):
+    fid = field(admin, '数学')['id']
+    item = EXAMPLES[0]
+    sid = source(item)
+    person = dict(name='李明', orcid='0000-0002-1825-0097')
+    people = [dict(person, orcid='0000-0001-5109-3700'), person]
+    original, incoming = ([person], people) if not reverse else (people, [person])
+    assert send(admin, sid, fid, dict(item, contributors=original)).json()[0]['status'] == 'published'
+    other = dict(item, external_id='other', contributors=incoming)
+    assert send(admin, sid, fid, other).json()[0]['status'] == 'review_required'
+
+
+@pytest.mark.parametrize('change, expected', [('logout', 401), ('disabled', 401), ('demoted', 403)])
+def test_catalog_revocation_after_authentication(admin, monkeypatch, change, expected):
+    from fastapi import Depends
+    from app import auth
+
+    t = db.tables()
+    def revoke(actor=Depends(auth.current_identity)):
+        with db.engine().begin() as conn:
+            if change == 'logout':
+                conn.execute(delete(t['auth_session']).where(t['auth_session'].c.token_hash == actor.token_hash))
+            else:
+                values = dict(active=False) if change == 'disabled' else dict(role='USER')
+                conn.execute(update(t['account']).where(t['account'].c.id == actor.id).values(**values))
+        return actor
+
+    monkeypatch.setitem(app.dependency_overrides, auth.require_csrf, revoke)
+    response = admin.post(ROOT+'/fields', json=dict(code='revoked', name='撤权测试'))
+    assert response.status_code == expected
+    with db.engine().connect() as conn:
+        assert not conn.scalar(select(t['research_field'].c.id).where(t['research_field'].c.code == 'revoked'))
+        assert not conn.scalar(select(t['audit_log'].c.id).where(t['audit_log'].c.action == 'FIELD_EDIT'))
