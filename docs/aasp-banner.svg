@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="244" viewBox="0 0 1120 244" role="img" aria-labelledby="title desc">
+  <title id="title">知源 · 学术成果分享平台</title>
+  <desc id="desc">深绿色底上的金色学院穹顶和柱廊，远处有相互连接的学术网络。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#142f2c"/><stop offset="1" stop-color="#30534a"/>
+    </linearGradient>
+    <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse">
+      <path d="M0 26V0H26" fill="none" stroke="#e4cd98" opacity=".11"/>
+    </pattern>
+    <g id="column" fill="#22423c" stroke="#e1ca94">
+      <path d="M-11 0H11V4H-11ZM-8 5H8L6 11H-6ZM-6 11L-7 72H7L6 11ZM-9 72H9V76H-9Z"/>
+      <path d="M-3 13L-4 70M0 13V70M3 13L4 70" opacity=".65"/>
+    </g>
+    <g id="wing" stroke="#b7b597" fill="#244740">
+      <path d="M0 0H190V80H0ZM-3 -6H190V0H-3ZM6 -12H190V-6H6Z"/>
+      <g id="arch"><path d="M10 80V27A12 12 0 0 1 34 27V80M13 80V27A9 9 0 0 1 31 27V80M22 17V80M13 31H31"/></g>
+      <use xlink:href="#arch" x="40"/><use xlink:href="#arch" x="80"/><use xlink:href="#arch" x="120"/>
+      <path d="M0 9H190M0 68H190"/>
+    </g>
+  </defs>
+  <rect width="1120" height="244" rx="14" fill="url(#bg)"/>
+  <path fill="url(#grid)" d="M560 0H1106Q1120 0 1120 14V230Q1120 244 1106 244H560Z"/>
+  <g fill="none" stroke="#dfc38c" opacity=".29">
+    <circle cx="846" cy="178" r="151"/><circle cx="846" cy="178" r="159"/>
+    <path d="M528 190L624 78L675 121L734 47L846 100L957 58L1025 99L1090 46M624 78L734 47M957 58L1090 46M1025 99L1080 150"/>
+    <g fill="#f3d8a3"><circle cx="624" cy="78" r="4"/><circle cx="675" cy="121" r="3"/><circle cx="734" cy="47" r="4"/><circle cx="957" cy="58" r="4"/><circle cx="1025" cy="99" r="3"/><circle cx="1090" cy="46" r="4"/></g>
+  </g>
+  <g transform="translate(846 0)" stroke="#e1ca94" stroke-linejoin="round" fill="#22423c">
+    <use xlink:href="#wing" x="-246" y="140"/><use xlink:href="#wing" transform="translate(246 140) scale(-1 1)"/>
+    <path d="M0 16V30M-7 39V29H7V39M-10 29L0 23L10 29ZM-11 39H11V45H-11Z"/>
+    <path d="M-59 101Q-57 52 -10 45H10Q57 52 59 101ZM-64 101H64V107H-64Z"/>
+    <path fill="none" d="M-45 101Q-43 57 -7 45M-25 101Q-24 59 -4 45M0 45V101M25 101Q24 59 4 45M45 101Q43 57 7 45M-56 87H56M-57 92H57"/>
+    <path d="M-120 133L0 94L120 133ZM-96 128L0 99L96 128ZM-115 133H115V141H-115Z" stroke-width="1.6"/>
+    <circle cy="116" r="8"/><circle cy="116" r="5"/>
+    <path d="M-107 141H107V219H-107Z"/>
+    <path d="M-15 218V178A15 15 0 0 1 15 178V218ZM0 165V218M-15 181H15"/>
+    <use xlink:href="#column" x="-96" y="142"/><use xlink:href="#column" x="-60" y="142"/><use xlink:href="#column" x="-24" y="142"/>
+    <use xlink:href="#column" x="24" y="142"/><use xlink:href="#column" x="60" y="142"/><use xlink:href="#column" x="96" y="142"/>
+    <path d="M-256 220H256M-119 218H119V223H-119ZM-128 223H128V228H-128ZM-137 228H137V233H-137Z"/>
+  </g>
+  <g font-family="Georgia, 'Songti SC', SimSun, serif">
+    <text x="54" y="61" font-size="19" letter-spacing="4" fill="#e4c58c">AASP · ACADEMIC INDEX</text>
+    <text x="50" y="144" font-weight="bold" font-size="74" letter-spacing="6" fill="#fff9e9">知源</text>
+    <path stroke="#d1bb88" d="M242 88V147"/>
+    <text x="267" y="135" font-size="33" font-weight="bold" fill="#fff9e9">学术成果分享平台</text>
+    <text x="54" y="194" font-size="22" fill="#e6e3d2" letter-spacing=".6">Academic Achievement Sharing Platform</text>
+  </g>
+</svg>
