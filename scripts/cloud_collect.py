@@ -39,12 +39,15 @@ class Archive:
         check(result.status == 200, f'OBS GET {result.status}')
         return bytes(result.body.buffer)
 
+    def put(self, key, packed):
+        result = self.client.putContent(self.bucket, key, packed)
+        check(200 <= result.status < 300, f'OBS PUT {result.status}')
+
     def store(self, batch):
         body = b''.join(payload.encode('utf-8') + b'\n' for _, (payload, _) in batch)
         packed = gzip.compress(body, compresslevel=5, mtime=0)
         key = 'raw/openalex/' + hashlib.sha256(packed).hexdigest() + '.jsonl.gz'
-        result = self.client.putContent(self.bucket, key, packed)
-        check(200 <= result.status < 300, f'OBS PUT {result.status}')
+        self.put(key, packed)
         check(self.get(key) == packed, 'OBS 读回不一致')
         return f'obs://{self.bucket}/{key}', len(packed)
 
@@ -149,34 +152,47 @@ def process(stream, params, run, archive, until, batch_size=CHUNK):
                 wanted = min(batch_size, until - point['published'])
                 batch = []
                 batch_ids, batch_dois = set(), set()
-                while len(batch) < wanted:
+                exhausted = False
+                line = point['line']
+                while len(batch) < wanted and not exhausted:
                     chunk = []
                     while len(chunk) < wanted - len(batch):
                         item = next(lines, None)
-                        check(item is not None, '分片可用记录不足，已保留上个检查点')
+                        if item is None:
+                            # 仅多片编排允许不足额结束。原单片入口仍要求凑满当前批。
+                            check(params.get('finish_at_eof') is True, '分片可用记录不足，已保留上个检查点')
+                            exhausted = True
+                            break
                         line, raw = item
                         pair, reason = candidate(raw, params['part'], line, year)
                         if reason:
                             excluded[reason] += 1
                         else:
                             chunk.append(pair)
-                    with engine().connect() as db:
-                        fresh = unseen(db, t, source, chunk, batch_ids, batch_dois, dedup)
-                    batch.extend(fresh)
+                    if chunk:
+                        with engine().connect() as db:
+                            batch.extend(unseen(db, t, source, chunk, batch_ids, batch_dois, dedup))
                 excluded['已有来源或DOI'] = sum(dedup.values())
-                uri, size = archive.store(batch)
+                uri, size = archive.store(batch) if batch else (None, 0)
                 following = dict(point, published=point['published'] + len(batch), line=line,
-                                 compressed=point['compressed'] + size, batches=point['batches'] + 1,
+                                 compressed=point['compressed'] + size, batches=point['batches'] + int(bool(batch)),
                                  excluded=dict(excluded), dedup=dict(dedup))
-                final = following['published'] == params['target']
+                if exhausted:
+                    # 末尾可能全是重复或不合格行，扫描位置和末条入库证据的位置分别保留。
+                    following['exhausted'] = True
+                    following['last_evidence_line'] = batch[-1][0]['snapshot']['line'] if batch else point['line']
+                final = exhausted or following['published'] == params['target']
                 with engine().begin() as db:
                     db.exec_driver_sql("SET SESSION sql_mode='STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'")
                     check(ensure_context(db, t) == (actor, source), '来源已变更')
-                    publish(db, t, ctx, batch, uri)
+                    if batch:
+                        publish(db, t, ctx, batch, uri)
                     record(db, task, tid, following, 'SUCCEEDED' if final else 'RUNNING')
                 point = following
                 print('committed', point['published'], 'line', line, 'gzip', size,
                       'seconds', round(time.monotonic() - started, 2), flush=True)
+                if final:
+                    return point
             if point['published'] < params['target']:
                 with engine().begin() as db:
                     record(db, task, tid, point, 'PAUSED')

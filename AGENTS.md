@@ -36,6 +36,8 @@
 
 独立批量入口见 [云端采集与验收](docs/cloud-bulk.md)。改动单条导入涉及的字段、关联或校验时，同步检查 `scripts/openalex_publish.py` 和 `backend/tests/test_cloud_collect.py`。批量模式的证据定位为 OBS 对象 URI 加一基行号，保留旧版本地路径的读取能力。跨模块对账直接运行[当前版本联调用例](docs/p05-quality.md#与-4-号二阶段导入程序联调)，不导出旧分支。
 
+三阶段 4 号的[多分片导入与对账](docs/p04-phase3-import.md)按全组剩余额度判断完成。仅此模式允许分片耗尽时提交尾批。修改检查点或存证核验时，在 backend 运行 `python -m pytest tests/test_cloud_collect.py tests/test_import_snapshots.py -q`，同时核对单片不足报错与多片续跑。
+
 按改动范围执行检查，报告变更、结果、未验证项和遗留问题。首次复制[空白模板](开发日志/_模板.md)，以后在 `开发日志/<GitHub用户名>.md` 末尾按任务追加。用户名或任务号缺失时只交付待补草稿，不猜身份。合并前至少一名其他组员审阅通过。
 
 架构、接口、关键约束或验证方式实质变化后，自动同步本文件并说明。多人涉及同一规则时，约定一人整合。
