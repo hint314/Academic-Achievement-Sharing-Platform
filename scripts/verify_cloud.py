@@ -56,7 +56,12 @@ def verify_objects(archive, rows, *, point=None, part=None, stream=None):
         compressed += len(body)
         unpacked += sum(len(line) + 1 for line in lines)
     if point is not None:
-        require(last_line == point['line'], '快照末行与检查点不符')
+        if point.get('exhausted') is True:
+            require(last_line == point['last_evidence_line'], '末条存证与检查点不符')
+            if stream is not None:
+                require(last_line + sum(1 for _ in stream) == point['line'], '分片末行与检查点不符')
+        else:
+            require(last_line == point['line'], '快照末行与检查点不符')
         require(count == point['published'] and files == point['batches']
                 and compressed == point['compressed'], '批次统计不一致')
     return dict(files=files, records=count, compressed=compressed, raw=unpacked)
@@ -70,6 +75,10 @@ def check_counters(point, target):
             ('line', 'published', 'total', 'compressed', 'batches')),
             '检查点计数无效')
     require(point['published'] <= point['total'] == target, '检查点目标数量不符')
+    if 'exhausted' in point or 'last_evidence_line' in point:
+        require(point.get('exhausted') is True and point['published'] < target
+                and valid(point.get('last_evidence_line'))
+                and point['last_evidence_line'] <= point['line'], '分片耗尽位置无效')
     excluded = point.get('excluded')
     require(isinstance(excluded, dict) and all(map(valid, excluded.values())), '筛选计数无效')
     require(point['published'] + sum(excluded.values()) == point['line'], '筛选数量不平')
@@ -84,10 +93,13 @@ def check_counters(point, target):
 def check_committed(db, tid, run, point):
     """重放前及最终验收共用，核对最后一次事务提交的检查点。"""
     sql = db.exec_driver_sql
-    actor, source, params, progress = sql("""
-        SELECT requested_by,source_id,parameters,progress FROM ingestion_task WHERE id=%s AND run_id=%s
+    actor, source, params, progress, status = sql("""
+        SELECT requested_by,source_id,parameters,progress,status FROM ingestion_task WHERE id=%s AND run_id=%s
     """, (tid, run)).one()
-    check_counters(point, json.loads(params)['target'])
+    params = json.loads(params)
+    check_counters(point, params['target'])
+    if point.get('exhausted'):
+        require(params.get('finish_at_eof') is True and status == 'SUCCEEDED', '未完成任务不能声明分片耗尽')
     expected = point['published']
     require(json.loads(progress)['published'] == expected, '任务进度与检查点不符')
     # 当前来源可由其他任务更新。依照本次修订核对证据，先独立计数以免内连接漏掉多写的版本。
