@@ -64,7 +64,7 @@ class Entry(BaseModel):
         value = (self.number or '').strip()
         if self.kind == 'paper':
             key = re.sub(r'^https?://(dx\.)?doi\.org/', '', value.lower())
-            if key and not re.fullmatch(r'10\.\d{4,9}/[!-~]+', key):
+            if key and not re.fullmatch(r'10\.[0-9]{4,9}/[!-~]+', key):
                 raise ValueError('DOI 格式错误')
         else:
             key = re.sub(r'[\s./_-]', '', value).upper()

@@ -244,3 +244,17 @@ MySQL 8.0.45 先应用主线 7 份迁移，写入旧领域，再应用 103_02～
 | reviews.py | 234 / 254 | 92.13% |
 | search.py | 38 / 38 | 100.00% |
 | statistics.py | 58 / 59 | 98.31% |
+
+## 2026-12-26 ｜ 03 ｜ 三项人工修正与回归
+
+基线 e2f0f7f。Codex 定位问题、提示修改方向并在 3f91372 先提交[六项测试](../backend/tests/test_p03_manual.py)，三项异常失败，三个正常对照通过。学生在对话中给出下列具体替换或代码，Codex 代为写入、运行、提交。各步累计通过 4/6、5/6、6/6。可在仓库根目录用 git show 加下表提交号查看原始差异。
+
+| 修正提交 | 修正前可复现现象 | 学生给出的改动 | 验证结果 |
+|---|---|---|---|
+| caef60f | DOI 10.１２３４/demo 通过校验，规范键列仅支持 ASCII | 把前缀数字的正则字符类从 `\d` 改成 `[0-9]` | 拒绝全角数字，半角 DOI 及链接规范化正常 |
+| 9d2a305 | 两边合作者姓名去掉标点后均为空，空值交集使分数从 0.80 升到 0.90 | 两侧分别用带 `if name.strip()` 的集合推导式 | 空白不再贡献分数，案例转为人工复核，正常同名合作者仍为 0.90 |
+| 17bcd54 | 快照各项均记 1，V2 公开数量为 2，原判断仍允许复用 | 当 revision 为字典时，若 `revision.get("size") != row.sample_size` 就返回 False | 拒绝错量，正常 V2 与列表型 V3 均可复用 |
+
+额外用隔离 MySQL 和 TestClient 发布两条合成成果，首次查询生成一份 V2 快照。保留版本依据，将快照样本量、总量和各分组计数都改为 1。下一次查询返回 2，快照数增至 2。再次查询仍返回 2，快照数保持 2，验证重算和复用。
+
+在 backend 目录运行 `python -m pytest tests/test_p03_manual.py tests/test_catalog.py tests/test_statistics_v2.py tests/test_statistics_cache.py tests/test_reviews.py tests/test_public_chain.py -q --tb=short`，48 项通过（含上述 6 项），耗时 63.52 秒。Starlette 的 httpx 弃用警告仍存在。契约核对 45 条路径、50 个操作一致。本轮未跑前端或全部后端套件，未使用云端数据。
