@@ -1,136 +1,201 @@
-# Academic Achievement Sharing Platform
+![知源 · AASP 学术成果分享平台](docs/aasp-banner.svg)
 
-## 团队与 AI 开发入口
+<p align="center">
+  <a href="#本机启动"><strong>本机启动</strong></a> · <a href="#功能演示">功能演示</a> · <a href="#开发导航">开发</a> · <a href="#验证">验收</a> · <a href="#常见问题">排障</a>
+</p>
 
-**[四天并行开发手册](docs/parallel.md)** · 先按 1～11 号查交付范围和联调对象。3、4、5 号取[批次清单](docs/examples/manifest.json)和[模拟记录](docs/examples/records.jsonl)，2、10 号取[任务响应](docs/examples/task.json)。
+**知源 · 学术成果分享平台（AASP）** 汇集公开学术成果。访客可以从一篇论文找到作者、合作关系和署名机构，学者可以认领门户、补录成果，管理员负责核实来源、审核归属和追踪变更。
 
-- 组员从[团队协作规范](团队协作规范.md)进入，查看 [Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues)、[待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls)与[阶段进度](docs/implementation.md)。首次记录请复制[空白日志](开发日志/_模板.md)，参考[填写示例](开发日志模板.md)。
-- AI 从 [AGENTS.md](AGENTS.md) 进入。按任务查[设计基线](docs/baseline.md)、[模块 SPEC](docs/specs.md)和[现行接口](docs/openapi.json)中相关部分。
+- **体验**　[启动本地服务](#本机启动) → [导入一篇论文](#导入首条真实样本) → [浏览成果与学者](#功能演示)
+- **开发**　[团队协作规范](团队协作规范.md) · [AI 开发约定](AGENTS.md) · [接口契约](docs/openapi.json) · [前端指南](frontend/README.md)
+- **验收**　[检索盲标与机构排名](docs/p03-p0.md) · [人工修正与提示词对照](docs/p03-acceptance.md) · [持续集成](https://github.com/hint314/Academic-Achievement-Sharing-Platform/actions/workflows/verify.yml)
 
-安装后端依赖后，在仓库根目录执行以下检查，无需启动 MySQL。
+<details>
+<summary><strong>界面预览</strong>　成果详情与移动端学者门户</summary>
 
-```powershell
-.venv/Scripts/python.exe backend/contract.py
-```
+<p align="center">
+  <img src="开发日志/p09-v2/p09-detail-1366.png" width="74%" alt="桌面端成果详情，展示作者、来源与摘要">
+  <img src="开发日志/p09-v2/p09-scholar-390.png" width="22.5%" alt="手机端学者门户，展示学者信息和成果列表">
+</p>
 
-契约变更需要同步请求、响应、权限、调用方和测试。评审后执行 `.venv/Scripts/python.exe backend/contract.py --write`，检查 `git diff -- docs/openapi.json` 并再次校验。请勿手工维护生成的 JSON。
+[成果检索](开发日志/p11/search-1366.png) · [成果详情](开发日志/p09-v2/p09-detail-1366.png) · [学者门户](开发日志/p09-v2/p09-scholar-390.png) · [采集管理](开发日志/p10-v2/collection-desktop.png) · [成果复核](开发日志/p09-v2/p09-reviews.png)
 
-AASP 学术成果分享平台。当前工程版本0.1.0，采用Python FastAPI、Vue 3/TypeScript和MySQL 8，沿用第一小组需求及A-1.2数据设计。
+截图来自阶段联调记录，实际界面以当前分支为准。
 
-## 当前可运行内容
-
-少量公开论文导入、来源与处理结果留存、成果检索/类型与年份过滤/稳定分页、详情、学者门户和基础数据概览。支持注册、登录退出、个人中心、三类角色、门户资源权限、管理员账号启停，以及认领、补件、撤回、管理员验证/审核与获授权后的门户编辑。完整异步治理、CSS和云部署按docs/implementation.md继续实现。
+</details>
 
 ## 本机启动
 
-从 PR #31 或更早版本升级时，先为当前分支使用独立开发库。新增 103_02～04 涉及门户办理、领域版本与候选索引、署名复核。启动脚本会应用迁移。手动启动时在 backend 目录运行 `python -m app.cli migrate`。旧分支使用自己的旧库，混用升级后的库会触发迁移历史缺失检查。不要删除历史迁移或清空数据库。
+使用 **Windows PowerShell**，在仓库根目录运行命令。准备 Python 3.11、Node.js 24 和 MySQL Server 8.0（最低 8.0.16）。浏览器联调另需 Microsoft Edge。
 
-需要Python 3.11、Node 24及MySQL 8.0.16+。Windows脚本使用本机MySQL Server 8.0安装目录，运行数据位于LocalAppData/AASP/mysql，原始元数据及日志位于runtime。MySQL监听127.0.0.1:33077，应用使用独立数据库账户，随机密码保存在被Git忽略的.env。
-
-首次安装依赖，在仓库根目录执行。
+### 安装依赖
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 npm.cmd --prefix frontend ci
 ```
 
-启动本地数据库及前后端。
+### 启动服务
+
+首次启动会初始化本地数据库、生成 `.env` 并执行迁移。已有其他副本或需要升级旧库时，先看[多副本与版本升级](#多副本与版本升级)。
 
 ```powershell
 .\scripts\start-local.cmd
 ```
 
-前端地址为http://127.0.0.1:5173，API文档为http://127.0.0.1:8000/docs。CMD入口为该次PowerShell子进程设置执行策略，适用于直接运行PS1被执行策略拦截的环境。使用既有MySQL时按.env.example配置DATABASE_URL，再从backend目录执行数据库迁移和uvicorn。
+| 服务 | 本机地址 | 检查方法 |
+| :--- | :--- | :--- |
+| 知源网页 | [打开成果发现](http://127.0.0.1:5173/) | 能看到检索框，空库也能打开 |
+| FastAPI | [交互文档](http://127.0.0.1:8000/docs) · [健康检查](http://127.0.0.1:8000/api/health) | 健康检查返回 `"status": "ok"` |
+| MySQL | `127.0.0.1:33077` | 默认开发库为 `aasp_local` |
 
-## 账号与管理员
+### 导入首条真实样本
 
-普通用户可以从网页右上角注册。用户名为3–40个字符，字母开头，可含数字、点、下划线和连字符，不区分大小写；密码为12–128个字符。注册时不能选择或提升角色。
+新库没有预装论文。以下命令会访问 OpenAlex 并写入当前开发库。先确认 `.env` 指向本地库，再按[数据来源与许可](docs/data-sources.md)配置访问条件。已有数据时可直接进入[功能演示](#功能演示)。
 
-本地服务启动后，在仓库根目录初始化首个管理员。按提示输入两次密码，输入过程不回显；没有默认管理员密码。
+```powershell
+Push-Location backend
+..\.venv\Scripts\python.exe -m app.cli collect-openalex --work-id W2741809807 --limit 1
+Pop-Location
+```
+
+查看回执。首次发布后回到首页，清空筛选并刷新。重复导入同一版本会显示 `unchanged`，需要人工复核的记录暂不作为新成果公开。
+
+<details>
+<summary><strong>其他数据入口</strong>　关键词采样、离线批次与云端快照</summary>
+
+- **关键词采样**　在 `backend` 目录使用 `..\.venv\Scripts\python.exe -m app.cli collect-openalex --query "software engineering" --limit 10`。DBLP 对应子命令为 `collect-dblp`。遇到限流或人机验证时暂停，检查来源要求与配额。
+- **离线数据**　按[批量导入与对账](docs/p04-batch-import.md)处理已有文件。[模拟清单](docs/examples/manifest.json)和[三行样例](docs/examples/records.jsonl)只用于隔离测试库。
+- **云端批量采集**　[快照与容量验收](docs/cloud-bulk.md)涉及私有 OBS 和 MySQL，需单独启动。日常本地演示无需连接云端。
+
+</details>
+
+### 停止服务
+
+若另外启动了采集执行器，先在它的终端按 `Ctrl+C`。回到启动服务的 PowerShell 窗口，执行以下命令。开发库和原始数据会保留。
+
+```powershell
+.\scripts\stop-local.cmd
+```
+
+## 功能演示
+
+| 角色 | 建议操作 | 可以核对的结果 |
+| :--- | :--- | :--- |
+| 访客 | [成果发现](http://127.0.0.1:5173/) → 组合筛选 → 成果详情 → 点击作者 | 来源、更新时间、公开成果和学者合作网络 |
+| 访客 | [数据概览](http://127.0.0.1:5173/overview) → 查看排名 | 类型、年度、主领域分布和机构排名 |
+| 注册用户 | 学者门户 → 认领此门户 → [我的认领申请](http://127.0.0.1:5173/claims) | 申请进度、补件和撤回 |
+| 获授权学者 | [我的账号](http://127.0.0.1:5173/account) → 已授权门户 | 修改简介、兴趣和主页，提交成果补录或纠错申请 |
+| 管理员 | [认领审核](http://127.0.0.1:5173/admin/claims) · [成果复核](http://127.0.0.1:5173/admin/reviews) · [账号管理](http://127.0.0.1:5173/admin/accounts) | 核验证据、处理候选重复和来源变更、管理账号状态 |
+
+**读图提示**　机构排名排除模拟成果，同一成果在每家署名机构只计一次。学者合作网络仅展示至少有两项共同成果的连线。概览页另有标记为「固定样例」的许可撤回演示。
+
+### 账号与管理员
+
+[注册普通账号](http://127.0.0.1:5173/register)时，用户名以字母开头，长度 3～40 位，密码 12～128 位。首次初始化本地管理员时运行下方命令，按提示输入两次密码。没有默认管理员密码。
 
 ```powershell
 .\scripts\create-admin.cmd --login-name admin
 ```
 
-此命令仅用于首次初始化，不会重复创建管理员，也不会将已有普通账号提升为管理员。采集器的system-import是无登录凭据的停用内部主体，不会影响首个管理员初始化。管理员登录后可进入“账号管理”，启用或停用普通用户及学者账号；停用立即撤销该账号的所有登录会话，重新启用后须重新登录。
+<details>
+<summary><strong>门户认领与维护</strong>　用申请人和管理员两个账号走完审核</summary>
 
-学者角色与具体门户授权分别校验。管理员审核认领通过时，在同一事务内建立门户授权、将普通用户升级为学者并记录审计；用户不能自行选择角色。认证接口及本地/部署配置见[账号与权限说明](docs/authentication.md)。更新正在运行的工程后，先执行stop-local.cmd再执行start-local.cmd，使后端加载新接口并应用新增迁移。
+1. 申请人从未认领的门户提交姓名、机构、邮箱、说明和 1～5 个 HTTPS 证明链接。证明材料只对申请人和管理员可见，不支持附件上传。
+2. 管理员核验证据，必要时要求补件。验证通过后再审核，填写处理意见。管理员不能自审。
+3. 审核通过后，申请人无需重新登录即可维护对应门户。学者角色和具体门户的授权分别校验。
+4. 用访客身份核对公开信息。账号停用会撤销全部会话，重新启用后需重新登录。
 
-## 门户认领与维护
+初始化命令不会把已有普通账号提升为管理员。详见[账号与权限](docs/authentication.md)和[认领状态与事务](docs/claims.md)。
 
-1. 普通用户登录，从成果作者进入学者门户，点击“认领此门户”。填写姓名、机构、联系邮箱、认领说明和1–5个HTTPS证明链接。
-2. 在“我的账号”进入“我的认领申请”，查看状态；未结束的申请可以补充材料或确认撤回。
-3. 管理员在导航“认领审核”中查看申请，可要求补件、验证通过/不通过，再审核通过或驳回。处理意见须填写；内部备注仅管理员可见。管理员不能审核自己的申请。
-4. 申请通过后，申请人从申请详情或“我的账号”进入获授权门户，编辑简介、研究兴趣、个人主页和公开状态。再次登录不是授权生效的前提。
+</details>
 
-五种认领状态沿用既有设计。补件保留材料历史，不引入额外状态；补件要求未满足时不能验证或审核通过。提交、撤回与审核支持重复请求识别及版本冲突检查，同门户最多一份待处理申请，已认领门户不能再次申请。联系方式与证明材料仅申请人、管理员可见，不进入公开门户或审计详情。当前证明材料支持文字说明与HTTPS链接，不提供附件上传，也不自动抓取证明链接。详细接口与事务规则见[认领与门户维护说明](docs/claims.md)。
+### 管理员采集任务
 
-## 管理员审计查询
-
-登录管理员账号后调用 `GET /api/admin/audit-logs`，可按时间、操作者 ID 和操作结果分页筛选。[请求示例和迁移验证](docs/p01-integration.md#二阶段管理员审计查询)列出了返回字段和复验步骤。
-
-## 云端批量采集
-
-使用 [OpenAlex 快照采集与容量验收](docs/cloud-bulk.md) 在独立进程中分批筛选论文、上传私有 OBS 并写入 MySQL。适用于批量新增，沿用质量校验和公开判断。此入口与管理员的小批在线任务独立，默认不会自动运行。
-
-## 管理员采集任务
-
-启动前在 PowerShell 设置 `$env:VITE_COLLECTION_TASKS='true'`，然后按上文启动项目。已运行的前端需重启才能加载开关。管理员登录后进入“采集任务”。默认后端已提供来源、任务列表、创建、详情及四个控制操作。空库需先[登记获准的来源](docs/p02-collection-tasks.md#接入与运行)。
-
-执行器独立运行。在仓库根目录另开终端，使用同一数据库配置执行以下命令。
+只有需要管理小批量任务时才开启此入口。若已启动，先停止本地服务，然后在同一窗口执行以下命令。
 
 ```powershell
-Set-Location backend
-../.venv/Scripts/python.exe -m app.collection_executor
+$env:VITE_COLLECTION_TASKS = 'true'
+.\scripts\start-local.cmd
 ```
 
-按 Ctrl+C 结束执行器，再关闭本地服务。执行器离线时新任务保持待执行，重启后可领取就绪任务。
-
-## 管理员人工复核
-
-启动后在 `/docs` 查看 [复核接口](docs/p06-reviews.md)。管理员可用 `GET /api/admin/reviews` 分页查询候选重复和来源变更，读取详情后按版本批准或驳回。写入需要同源会话、客户端标识和 CSRF 令牌。项目迁移器会应用 `106_01_review_commands.sql`。复核使用同步请求，无需启动采集执行器。
-
-从仓库根目录检查正式契约和隔离数据库中的审批流程。
+空库先[登记获准来源](docs/p02-collection-tasks.md#接入与运行)。管理员打开[采集任务](http://127.0.0.1:5173/admin/collection-tasks)，创建任务并查看状态。**打开页面不会启动执行器**。确认可以处理当前开发库的待执行任务后，再从仓库根目录另开终端运行执行器。
 
 ```powershell
-.venv/Scripts/python.exe -X utf8 backend/contract.py
 Push-Location backend
-../.venv/Scripts/python.exe -X utf8 -m pytest tests/test_reviews.py tests/test_integration.py -q
+..\.venv\Scripts\python.exe -m app.collection_executor
 Pop-Location
 ```
 
-## 导入首条真实样本
+### 管理员人工复核
 
-从backend目录执行。命令使用OpenAlex单作品公开API，来源和许可记录见docs/data-sources.md。采集器支持AASP_HTTP_PROXY，Windows下也读取当前系统代理。
+在「成果复核」核对当前版本、来源和变更提案。批准重复候选时只追加来源，驳回来源变更时保留原公开版本。接口为 `GET /api/admin/reviews`，写入需要同源会话、客户端标识和 CSRF 令牌。详见[人工复核](docs/p06-reviews.md)。
 
-```powershell
-../.venv/Scripts/python.exe -m app.cli collect-openalex --work-id W2741809807 --limit 1
-```
+### 管理员审计查询
 
-默认搜索采样命令为collect-openalex --query "software engineering" --limit 10，另一来源为collect-dblp。遇到限流或人机验证时明确报错，按来源要求处理。大量采集前需确认许可、配额并配置密钥。
+管理员登录后可用 `GET /api/admin/audit-logs` 按时间、操作者和结果分页查询。查看[请求示例](docs/p01-integration.md#二阶段管理员审计查询)及[隔离库日志保护验证](docs/p03-p0.md)。
 
-已有批次文件时，使用独立的 `app.batch_import` 命令离线导入并输出逐行对账。清单、样例和操作步骤见[批量导入与对账](docs/p04-batch-import.md)。
+## 开发导航
+
+| 开发环节 | 代码入口 | 说明与样例 |
+| :--- | :--- | :--- |
+| 页面与路由 | [Vue 3 + TypeScript](frontend/src/App.vue) · [路由](frontend/src/router/index.ts) · [API 客户端](frontend/src/api.ts) | [前端调试](frontend/README.md) · [采集页面交接](docs/p10-collection-handoff.md) |
+| 接口与数据库 | [FastAPI 入口](backend/app/main.py) · [迁移目录](backend/migrations/) | [设计基线](docs/baseline.md) · [模块 SPEC](docs/specs.md) · [OpenAPI](docs/openapi.json) |
+| 采集与导入 | [在线采集](backend/app/collect.py) · [批量导入](backend/app/batch_import.py) | [论文采集](docs/collection-03.md) · [多分片对账](docs/p04-phase3-import.md) · [任务响应](docs/examples/task.json) |
+| 清洗与复核 | [质量规则](backend/app/quality.py) · [候选匹配](backend/app/matching.py) · [复核](backend/app/reviews.py) | [质量联调](docs/p05-quality.md) · [分类样例](docs/examples/catalog.json) |
+| 检索与统计 | [成果查询](backend/app/search.py) · [学者与机构](backend/app/discovery.py) · [统计快照](backend/app/statistics.py) | [检索设计](docs/p07-search.md) · [准确率验收](docs/p03-p0.md) |
+
+**团队协作**　[Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues) · [待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls) · [阶段记录](docs/implementation.md) · [第一阶段分工](docs/parallel.md) · [日志模板](开发日志/_模板.md) · [填写示例](开发日志模板.md)
 
 ## 验证
 
-成果复核已接入管理员菜单和 `/admin/reviews`。采集任务页面需开启 `VITE_COLLECTION_TASKS=true`。常规后端测试包含快照与批量采集模拟用例，500 条真实样本另按[质量与批量导入联调](docs/p05-quality.md#与-4-号二阶段导入程序联调)复验。参阅[二阶段集成记录](docs/implementation.md#二阶段集成)及[第一阶段验收记录](docs/p11-acceptance.md)。
+[GitHub Actions](.github/workflows/verify.yml) 在面向 `main` 的 PR 及主线推送时检查接口契约和前端构建。数据库测试和浏览器联调需要在本机另跑。
 
-[GitHub Actions](.github/workflows/verify.yml) 在目标为 main 的 PR 和 main 推送时检查接口快照与前端构建。MySQL 业务回归和 Edge 联调仍由模块负责人及 11 号在隔离环境执行。
-
-后端测试会新建随机命名的aasp_test_数据库，测试后删除该测试库，使用本地工程生成的管理凭据。
+**契约与前端构建**　安装依赖后即可运行，无需启动 MySQL。
 
 ```powershell
-cd backend
-../.venv/Scripts/python.exe -m pytest tests -q
-cd ../frontend
-npm.cmd run build
-cd ..
-.venv/Scripts/python.exe scripts/test-browser.py
+.\.venv\Scripts\python.exe backend/contract.py
+npm.cmd --prefix frontend run build
 ```
 
-完整浏览器测试需要本机Edge及已启动的本地MySQL。test-browser.py会创建临时测试库、生成三类角色及模拟成果，在独立端口启动前后端；结束后停止测试进程并删除测试库，不改变开发库中的账号和成果。截图保存在runtime/browser-qa。直接在frontend执行npm.cmd run test:e2e仍可检查正在运行的公开链路；未提供隔离测试夹具时会跳过账号与认领测试。
+**后端与浏览器回归**　先启动项目本地 MySQL。测试使用随机命名的临时库，结束后回收。浏览器脚本还会启动独立端口的前后端并生成测试账号。只在隔离环境运行。
 
-停止本地开发服务使用scripts/stop-local.cmd，数据库与原始数据保留。
+```powershell
+Push-Location backend
+..\.venv\Scripts\python.exe -m pytest tests -q
+Pop-Location
+$env:VITE_COLLECTION_TASKS = 'true'
+.\.venv\Scripts\python.exe scripts/test-browser.py
+```
 
-当前测试覆盖公开链路、来源许可收紧、重复与变化数据、隔离复核、参数、迁移重放、密码散列、登录会话、角色/资源越权、CSRF、限流、账号停用、认领完整流程、审批与撤回竞争、幂等重放、材料隐私及事务回滚。完整验收规模、P95目标和所有业务功能尚待对应阶段验证。
+<details>
+<summary><strong>专项检查与验收记录</strong></summary>
+
+- **接口变更**　同步请求、响应、权限、调用方和测试。评审后执行 `.\.venv\Scripts\python.exe backend/contract.py --write`，检查 `git diff -- docs/openapi.json` 后重新校验。快照由脚本生成。
+- **仅测复核与集成**　在 `backend` 目录运行 `..\.venv\Scripts\python.exe -m pytest tests/test_reviews.py tests/test_integration.py -q`。
+- **浏览器**　完整流程使用 Edge，输出位于 `runtime/browser-qa`。直接执行 `npm.cmd --prefix frontend run test:e2e` 时，未提供隔离账号的用例可能跳过。
+- **历史结果**　[第一阶段验收](docs/p11-acceptance.md) · [二阶段集成](docs/implementation.md#二阶段集成) · [工程实践](docs/p03-acceptance.md) · [三项 P0 与人工盲标](docs/p03-p0.md)。500 篇样本的人工 Precision@10 为 **0.980**，仅对应记录中的查询集和排序版本。
+
+</details>
+
+## 常见问题
+
+### 多副本与版本升级
+
+默认数据目录为 `%LOCALAPPDATA%\AASP\mysql`，不同工作副本可能指向同一位置。为**全新副本**首次建库时，可在启动前运行以下命令，并在每次启动和停止时沿用同一设置。两个实例不能同时占用 33077 端口。
+
+```powershell
+$env:AASP_MYSQL_DATA = Join-Path $PWD.Path 'runtime\mysql'
+```
+
+已有副本应保留原数据目录及匹配的 `.env`。升级前先停止服务，再启动以应用迁移。旧分支应使用各自的库，不要删除历史迁移或清空已有数据。自备 MySQL 时，按 [.env.example](.env.example) 配置 `DATABASE_URL`，激活虚拟环境后，在 `backend` 目录依次运行 `python -m app.cli migrate` 和 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`，另按[前端指南](frontend/README.md)启动网页。
+
+| 遇到的情况 | 先检查 |
+| :--- | :--- |
+| 网页打不开 | 查看 `runtime/ui-error.log` 和 `runtime/api-error.log`，确认 5173、8000 端口没有被占用 |
+| 提示数据库目录或凭据不匹配 | 核对 `AASP_MYSQL_DATA`、`.env` 和 33077 端口对应的实例，保留原凭据 |
+| 没有采集菜单或任务一直等待 | 确认管理员身份，启用前端开关后重启前端，再检查执行器和来源许可 |
+| 外部来源请求失败 | 查看[来源说明](docs/data-sources.md)，核对 `OPENALEX_API_KEY`、`AASP_HTTP_PROXY` 和来源配额 |
+
+`.env`、`runtime`、私密证明材料和未脱敏日志均留在本机。
