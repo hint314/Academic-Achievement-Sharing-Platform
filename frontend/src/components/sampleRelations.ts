@@ -1,3 +1,5 @@
+import { coauthorEdges } from './cooperation'
+
 // 仅供本地演示。样例作者和机构以唯一代号区分，成果 ID 为规范成果 ID。
 export interface SampleWork {
   id: string
@@ -31,19 +33,8 @@ export function summarize(works: SampleWork[]) {
       institutions.set(institution, ids.add(work.id))
     }
   }
-  const edges = new Map<string, { from: string; to: string; count: number }>()
-  for (const people of authors.values()) {
-    const names = [...people].sort()
-    names.forEach((from, index) => {
-      for (const to of names.slice(index + 1)) {
-        const key = JSON.stringify([from, to])
-        const edge = edges.get(key) ?? { from, to, count: 0 }
-        edge.count++
-        edges.set(key, edge)
-      }
-    })
-  }
+  const edges = coauthorEdges(authors).map(({ from, to, papers }) => ({ from, to, count: papers.length }))
   const ranking = [...institutions].map(([name, ids]) => ({ name, count: ids.size }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
-  return { total: authors.size, ranking, edges: [...edges.values()] }
+  return { total: authors.size, ranking, edges }
 }
