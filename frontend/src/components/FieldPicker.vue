@@ -6,8 +6,9 @@ const props = defineProps<{
   options: Statistics['by_field']
   selected: string[]
   expanded: boolean
+  state: 'loading' | 'ready' | 'error'
 }>()
-const emit = defineEmits<{ change: [ids: string[]]; close: [] }>()
+const emit = defineEmits<{ change: [ids: string[]]; close: []; retry: [] }>()
 const keyword = ref('')
 const pageSize = 50
 const limit = ref(pageSize)
@@ -68,7 +69,12 @@ function handleKey(event: KeyboardEvent) {
         <input ref="searchInput" v-model="keyword" type="search" aria-label="搜索领域" placeholder="输入领域名称，回车切换首项">
         <button type="button" class="text-button" @click="emit('close')">收起</button>
       </div>
-      <p role="status">{{ matches.length ? '匹配 ' + matches.length + ' 个领域，可多选' : '暂无匹配领域' }}</p>
+      <p v-if="state === 'loading'" role="status">正在加载领域…</p>
+      <p v-else-if="state === 'error'" role="status">
+        领域列表加载失败，已选条件仍然有效。
+        <button type="button" class="text-button" @click="emit('retry')">重试加载领域</button>
+      </p>
+      <p v-else role="status">{{ matches.length ? '匹配 ' + matches.length + ' 个领域，可多选' : '暂无匹配领域' }}</p>
       <div ref="list" class="choices">
         <label v-for="item in matches.slice(0, limit)" :key="item.key">
           <input type="checkbox" :checked="selected.includes(item.key)" @change="toggle(item.key)">

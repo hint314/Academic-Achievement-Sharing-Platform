@@ -208,3 +208,36 @@ for (const width of [390, 768, 1366]) {
     await expect(selected).toHaveCount(0)
   })
 }
+
+test('领域加载失败后独立重试，保留当前结果与链接', async ({ page }) => {
+  let requests = 0
+  let resume!: () => void
+  const pending = new Promise<void>(resolve => { resume = resolve })
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
+  await page.route('**/api/achievements?*', route => {
+    requests++
+    return route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 10 } })
+  })
+  await page.route('**/api/statistics', async route => {
+    await pending
+    await route.fulfill({ json: { total: 1, by_type: { paper: 1 }, by_year: [],
+      by_field: [{ key: '12', label: '计算机科学', count: 1 }] } })
+  })
+  await page.route('**/api/statistics', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.goto('/?q=测试&field_id=12')
+  const url = page.url()
+  await expect(page.getByText('暂无匹配成果', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: /已选领域/ }).click()
+  const retry = page.getByRole('button', { name: '重试加载领域' })
+  await expect(retry).toBeVisible()
+  await expect(page.getByText('暂无匹配领域')).toHaveCount(0)
+  await retry.click()
+  try {
+    await expect(page.getByText('正在加载领域…')).toBeVisible()
+  } finally {
+    resume()
+  }
+  await expect(page.getByRole('checkbox', { name: /计算机科学/ })).toBeChecked()
+  expect(page.url()).toBe(url)
+  expect(requests).toBe(1)
+})

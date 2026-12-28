@@ -35,6 +35,7 @@ async function load() {
       累计超过 {{ authorLimit }} 位作者的论文整篇跳过。仅反映本次取样范围。</p>
     <p v-if="failed" role="alert">合著图加载失败，请重试。</p>
     <template v-if="result">
+      <p v-if="result.papers.length && result.papers.length < 30">样本有限，合著关系仅反映本次取样。</p>
       <div class="metrics" role="status">
         <span><b>{{ result.papers.length }}</b> 篇论文</span>
         <span><b>{{ result.authors.size }}</b> 位作者</span>

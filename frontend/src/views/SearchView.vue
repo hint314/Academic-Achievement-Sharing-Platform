@@ -20,10 +20,19 @@ const fields = computed(() => stats.value?.by_field ?? [])
 const retry = ref(0)
 const maxYear = new Date().getFullYear() + 1
 
-onMounted(async () => {
-  try { stats.value = await get<Statistics>('/statistics') }
-  catch { /* 全库统计不可用时，检索结果仍可独立使用。 */ }
-})
+const fieldState = ref<'loading' | 'ready' | 'error'>('loading')
+
+async function loadFields() {
+  fieldState.value = 'loading'
+  try {
+    stats.value = await get<Statistics>('/statistics')
+    fieldState.value = 'ready'
+  } catch {
+    fieldState.value = 'error'
+  }
+}
+
+onMounted(loadFields)
 
 function search() {
   const query = {
@@ -121,6 +130,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
         <button type="button" @click="clearFilters">清空筛选</button>
       </div>
       <FieldPicker id="field-panel" :expanded="expanded" :options="fields" :selected="field"
+        :state="fieldState" @retry="loadFields"
         @change="ids => { field = ids; search() }" @close="expanded = false; fieldButton?.focus()" />
       <details class="extras" :open="!!(route.query.institution || route.query.source)">
         <summary>按机构或来源筛选</summary>

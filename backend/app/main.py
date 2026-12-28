@@ -172,6 +172,8 @@ def scholar_detail(scholar_id: int, db=Depends(connection)):
          **c.contract(c.Statistics))
 def statistics(db=Depends(connection)):
     t = tables()
+    # 版本核验与聚合必须读取同一份公开数据快照。
+    db.execution_options(isolation_level="REPEATABLE READ")
     with db.begin():
         return overview(db, t, public_condition(t))
 
