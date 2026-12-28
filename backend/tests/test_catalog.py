@@ -266,3 +266,76 @@ def test_unreliable_orcid_kept_only_as_evidence(admin):
         evidence = conn.scalars(select(rel.c.evidence_source).where(
             rel.c.achievement_id == result.json()[0]['achievement_id']).order_by(rel.c.author_order)).all()
         assert [e['orcid'] for e in evidence] == [repeated, repeated, invalid]
+
+def test_public_examples_and_manual_policy(admin, client):
+    config = ROOT + '/manual-sources'
+    assert client.get(config).status_code == 401
+    assert client.get(ROOT + '/operations').status_code == 401
+    assert admin.get(ROOT + '/operations').json()['failure_rate'] is None
+    fid = field(admin, 'SCI')['id']
+    examples = json.loads((Path(__file__).parents[2]/'docs/examples/public-metadata.json').read_text('utf8'))
+    examples.extend(item for item in EXAMPLES if item['kind'] in ('patent', 'award'))
+    for item in examples:
+        row = dict(name=urlsplit(item['url']).hostname, url=item['url'], mapping={'标题': 'title'},
+                   interval_minutes=60, rate_limit=5, license_note='隔离环境手工核对样例')
+        created = admin.post(config, json=row)
+        assert created.status_code == 200, created.text
+        sid = created.json()['id']
+        assert admin.post(config, json=row).status_code == 409
+        assert send(admin, sid, fid, item).status_code == 403
+        data = dict(row, **created.json(), enabled=True, license_status='APPROVED')
+        saved = admin.post(config, json=data)
+        assert saved.status_code == 200
+        assert admin.post(config, json=data).status_code == 409
+        result = send(admin, sid, fid, item)
+        assert result.status_code == 200, result.text
+        key = result.json()[0]['achievement_id']
+        assert send(admin, sid, fid, item).json()[0]['status'] == 'unchanged'
+        details = client.get('/api/achievements/' + key).json()
+        assert details['title'] == item['title'] and details['sources'][0]['url'] == item['url']
+        assert client.get('/api/achievements', params={'q': item['title'], 'sort': 'relevance'}).json()['total'] == 1
+    assert client.get('/api/statistics').json()['by_type'] == {x['kind']: 1 for x in examples}
+    configs = admin.get(config).json()
+    assert len(configs) == 4 and all(x['enabled'] is True for x in configs)
+    assert admin.post(config, json=dict(configs[-1], license_status='DENIED')).status_code == 200
+    assert client.get('/api/achievements/' + key).status_code == 404
+    assert client.get('/api/achievements', params={'q': item['title'], 'sort': 'relevance'}).json()['total'] == 0
+    assert client.get('/api/statistics').json()['total'] == 3
+    history = admin.get(ROOT + '/statistics-history').json()
+    assert [r['result']['total'] for r in history[:2]] == [3, 4]
+    assert client.get(ROOT + '/statistics-history').status_code == 401
+    assert admin.get(ROOT + '/operations').json()['finished'] == 8
+    assert admin.post(config, json=dict(row, url='https://example.org/?key=abc')).status_code == 422
+    assert admin.post(config, json=dict(row, mapping={'A': 'title', 'B': 'title'})).status_code == 422
+
+
+def test_rank_and_excerpt(admin, client):
+    fid = field(admin, 'RANK')['id']
+    item = dict(kind='paper', title='Graph', venue='示例', year=2020, url='https://demo.example/p',
+                external_id='exact', abstract='a'*300 + ' GRAPH ' + 'b'*300)
+    sid = source(item)
+    other = dict(item, title='A study of graph theory', year=2025, external_id='other')
+    result = send(admin, sid, fid, other, item)
+    assert result.status_code == 200, result.text
+    def page(n, sort):
+        return client.get('/api/achievements', params=dict(q='graph', page=n, page_size=1, sort=sort)).json()
+    first = page(1, 'relevance')['items'][0]
+    assert first['title'] == 'Graph' and 'GRAPH' in first['excerpt'] and len(first['excerpt']) < 160
+    assert page(2, 'relevance')['items'][0]['title'] == other['title']
+    assert page(1, 'newest')['items'][0]['title'] == other['title']
+    assert page(3, 'relevance')['total'] == 2 and not page(3, 'relevance')['items']
+
+def test_undo_automatic_link_and_reject(admin):
+    fid = field(admin, 'UNDO')['id']
+    item = dict(kind='paper', external_id='first', title='Safe matching', year=2020, venue='演示',
+                contributors=[dict(name='Test Author')], number='10.1234/unique', url='https://demo.example/one')
+    sid = source(item)
+    original = send(admin, sid, fid, item).json()[0]
+    second = send(admin, sid, fid, dict(item, external_id='second')).json()[0]
+    assert second['status'] == 'linked'
+    path = ROOT + '/works/' + original['achievement_id']
+    current = admin.get(path).json()
+    undone = admin.post(path + '/undo-source', json=dict(version=current['version'],
+                        review_id=second['review_id'], reason='重新核对公开来源'))
+    assert undone.status_code == 200, undone.text
+    assert action(admin, second['review_id'], decision='reject', version=undone.json()['review_version']).status_code == 200

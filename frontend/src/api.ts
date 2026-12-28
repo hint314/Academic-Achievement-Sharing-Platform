@@ -12,6 +12,7 @@ export const detailNames: Record<string, string> = {
   awarded_work_name: '获奖成果', recipient_institution_names: '完成单位',
 }
 export interface Achievement {
+  excerpt?: string | null
   id: string
   title: string
   achievement_type: string
@@ -52,6 +53,8 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       const data = await response.json()
       if (typeof data.detail === 'string') message = data.detail
     } catch { /* retain the readable fallback */ }
+    const trace = response.headers.get('X-Trace-Id')
+    if (response.status >= 500 && trace) message += '，请稍后重试。追踪号 ' + trace
     throw new ApiError(message, response.status)
   }
   return response.json()

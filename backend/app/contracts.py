@@ -35,6 +35,7 @@ class Health(BaseModel):
 
 
 class Achievement(BaseModel):
+    excerpt: str | None = None
     id: str
     title: str
     achievement_type: AchievementType

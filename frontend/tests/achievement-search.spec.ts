@@ -241,3 +241,17 @@ test('领域加载失败后独立重试，保留当前结果与链接', async ({
   expect(page.url()).toBe(url)
   expect(requests).toBe(1)
 })
+
+test('相关性排序保留链接，摘要高亮仅渲染文本', async ({ page }) => {
+  await page.route('**/api/achievements?*', route => route.fulfill({ json: { total: 1, items: [{
+    id: '5', title: 'Graph', year: 2020, achievement_type: 'paper', excerpt: '<img src=x> GRAPH',
+    open_access_status: 'UNKNOWN', updated_at: '2026-12-15T12:00:00Z',
+  }] } }))
+  await page.goto('/?q=graph')
+  const lookup = page.waitForRequest(r => r.url().includes('/api/achievements?') && r.url().includes('sort=relevance'))
+  await page.getByLabel('排序', { exact: true }).selectOption('relevance')
+  await lookup
+  await expect(page).toHaveURL(/sort=relevance/)
+  await expect(page.locator('.excerpt mark')).toHaveText('GRAPH')
+  await expect(page.locator('.excerpt img')).toHaveCount(0)
+})

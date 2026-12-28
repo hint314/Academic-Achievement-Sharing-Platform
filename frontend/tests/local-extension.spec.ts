@@ -196,3 +196,28 @@ test('真实来源复核：驳回题名修订、批准重复来源并核对公�
     await page.getByLabel('复核状态').selectOption('REVIEW_REQUIRED')
   }
 })
+
+test('管理员登记手工来源并停用，指标和配置可重读', async ({ page }) => {
+  await login(page, process.env.AASP_E2E_ADMIN!)
+  await page.goto('/admin/reviews')
+  await page.getByText('领域管理与成果导入').click()
+  await page.getByText('手工来源与运行监控').click()
+  await expect(page.getByText(/累计终态任务/)).toBeVisible()
+  const site = '离线验收站' + test.info().repeatEachIndex
+  await page.getByLabel('来源名称', { exact: true }).fill(site)
+  await page.getByLabel('HTTPS 入口').fill(`https://fixture${test.info().repeatEachIndex}.example/`)
+  await page.getByLabel('许可依据').fill('隔离库测试记录')
+  await page.getByLabel('许可状态').selectOption('APPROVED')
+  await page.getByLabel('启用登记').check()
+  await page.getByRole('button', { name: '保存手工来源' }).click()
+  const edit = page.getByRole('button', { name: '编辑 ' + site, exact: true })
+  await edit.click()
+  await expect(page.getByLabel('HTTPS 入口')).toHaveAttribute('readonly', '')
+  await page.getByLabel('启用登记').uncheck()
+  const saving = page.waitForResponse(r => r.url().endsWith('/manual-sources') && r.request().method() === 'POST', { timeout: 5000 })
+  await page.getByRole('button', { name: '保存手工来源' }).click()
+  const response = await saving
+  expect(response.status(), await response.text()).toBe(200)
+  expect(response.request().postDataJSON().enabled).toBe(false)
+  await expect(page.locator('.catalog li').filter({ hasText: site })).toContainText('停用')
+})

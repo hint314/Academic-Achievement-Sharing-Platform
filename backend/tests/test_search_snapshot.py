@@ -169,3 +169,43 @@ def test_failed_projection_rolls_back_import(indexed, work):
     finally:
         event.remove(db.engine(), 'before_cursor_execute', fail)
     assert ready() and ingest(new) == 'published' and ready()
+
+def test_delta_cli_rejects_unrelated_database(monkeypatch):
+    import runpy
+    from sqlalchemy.engine import make_url
+    monkeypatch.setattr(db, 'database_url', lambda: make_url('mysql+pymysql://127.0.0.1:1/unrelated'))
+    import sys
+    monkeypatch.delitem(sys.modules, 'app.search_delta', raising=False)
+    with pytest.raises(SystemExit, match='只允许直连本机'):
+        runpy.run_module('app.search_delta', run_name='__main__')
+
+
+def test_delta_invalid_limits_and_retry(indexed):
+    for limit in (0, 501):
+        with pytest.raises(ValueError):
+            drain_batch(db.engine(), indexed, limit)
+    assert drain_batch(db.engine(), indexed, 500) == 0
+
+def test_delta_warning_preserves_queue_and_old_index(indexed):
+    from sqlalchemy import event
+
+    with db.engine().begin() as conn:
+        original = conn.scalar(select(indexed['search_page'].c.terms))
+        conn.execute(update(indexed['achievement']).values(title='Updated field'))
+    def warning(conn, cursor, statement, parameters, context, executemany):
+        if statement == 'SELECT @@warning_count':
+            return 'SELECT 1', parameters
+        return statement, parameters
+
+    engine = db.engine()
+    event.listen(engine, 'before_cursor_execute', warning, retval=True)
+    try:
+        with pytest.raises(RuntimeError, match='增量检索出现数据库警告'):
+            drain_batch(engine, indexed)
+    finally:
+        event.remove(engine, 'before_cursor_execute', warning)
+    with engine.connect() as conn:
+        assert conn.scalar(select(indexed['search_page'].c.terms)) == original
+        assert conn.scalar(select(indexed['search_dirty'].c.id)) is not None
+    assert not ready()
+    assert drain_batch(engine, indexed) == 1 and ready()

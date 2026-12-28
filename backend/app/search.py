@@ -47,7 +47,10 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
     matching = achievement
     keyword = q.strip()
     # 分隔符不得参与查询，避免题名与作者、相邻作者拼成虚假命中。
-    simple = not (institution.strip() or source.strip() or secondary_filter or field_ids
+    ranked = bool(sort == 'relevance' and keyword)
+    if sort == 'relevance' and not ranked:
+        sort = 'newest'
+    simple = not (ranked or institution.strip() or source.strip() or secondary_filter or field_ids
                   or achievement_type or open_access or '\n' in keyword)
     base = achievement
     if simple and snapshot_available(db, tables):
@@ -80,12 +83,27 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
         conditions.append(achievement.c.open_access_status == open_access)
 
     def page_order(columns):
+        if ranked:
+            return columns.score.desc(), columns.year.desc(), columns.id.asc()
         if sort == 'newest':
             return columns.year.desc(), columns.id.asc()
         return columns.year.is_(None), columns.year.asc(), columns.id.asc()
 
     offset = (page - 1) * page_size
     candidates = select(base.c.id, base.c.year).select_from(matching).where(*conditions)
+    if ranked:
+        a = achievement.c
+        text_score = case((a.title == keyword, 1.0), (a.title.startswith(keyword, autoescape=True), .85),
+                          (a.title.contains(keyword, autoescape=True), .7), else_=.5)
+        recent = func.coalesce(func.greatest(0, 1 - func.greatest(0, func.year(func.curdate()) - a.year) / 10), 0)
+        complete = sum(case((column.is_not(None), 1), else_=0)
+                       for column in (a.year, a.abstract_text, a.primary_field_id, a.canonical_key)) / 4
+        link, raw, src = (tables[k] for k in ('achievement_source', 'source_record', 'data_source'))
+        approved = (select(func.count(func.distinct(src.c.id))).select_from(link.join(raw).join(src))
+                    .where(link.c.achievement_id == a.id, src.c.license_status == 'APPROVED')
+                    .correlate(achievement).scalar_subquery())
+        score = .60 * text_score + .20 * recent + .15 * complete + .05 * func.least(approved, 2) / 2
+        candidates = candidates.add_columns(score.label('score'))
     if simple and not keyword and year is None:
         # 默认列表沿排序索引读取，避免给全部公开成果计算窗口。
         ordered = candidates.prefix_with('STRAIGHT_JOIN', dialect='mysql')

@@ -9,9 +9,9 @@ from types import SimpleNamespace
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 
 from . import auth, collect, quality
 from .catalog import Id, contract
@@ -198,13 +198,15 @@ def import_one(db, t, entry, source, field, task, run, actor):
         issues=['CANDIDATE_DUPLICATE'] if pending else [])).inserted_primary_key[0]
     audit(db, actor, key, 'REGISTRY_'+status.upper(), entity_type='achievement', source_record_id=str(raw_id))
     return dict(status=status, external_id=entry.external_id, achievement_id=str(key),
-                review_id=str(result) if pending else None, score=data.get('score'))
+                review_id=str(result) if hit else None, score=data.get('score'))
 
 
 @router.get('/sources', summary='已启用且许可通过的元数据来源', **contract(list[dict]))
 def sources(db=Depends(connection)):
     s = tables()['data_source']
-    return [dict(id=str(r.id), name=r.name, url=r.entry_url) for r in db.execute(select(s).where(
+    return [dict(id=str(r.id), name=r.name, url=r.entry_url,
+                 mapping=r.field_mapping if r.config_version.startswith('manual-v1-') else {})
+            for r in db.execute(select(s).where(
         s.c.enabled.is_(True), s.c.license_status == 'APPROVED', s.c.entry_url.is_not(None)))]
 
 
@@ -229,3 +231,88 @@ def ingest_batch(batch: Batch, actor=Depends(auth.require_csrf)):
                   for k in ('published', 'unchanged', 'review_required', 'linked')}
         db.execute(update(jobs).where(jobs.c.id == task).values(status='SUCCEEDED', finished_at=now(), progress=counts))
         return results
+
+class ManualSource(Input):
+    id: Id | None = None
+    version: str | None = Field(None, max_length=60)
+    name: str = Field(min_length=2, max_length=100)
+    url: str = Field(max_length=1000)
+    license_note: str = Field(min_length=5, max_length=500)
+    license_status: Literal['PENDING', 'APPROVED', 'DENIED'] = 'PENDING'
+    enabled: bool = False
+    interval_minutes: int = Field(ge=1, le=525600)
+    rate_limit: int = Field(ge=1, le=1000)
+    mapping: dict[str, str] = Field(max_length=12)
+
+    @model_validator(mode='after')
+    def validate(self):
+        if not quality.valid_url(self.url) or '?' in self.url or '#' in self.url:
+            raise ValueError('需要无凭据、无查询参数的 HTTPS 入口')
+        if any(not key or len(key) > 80 or value not in Entry.model_fields for key, value in self.mapping.items()):
+            raise ValueError('字段映射需要合法的元数据字段')
+        if len(set(self.mapping.values())) != len(self.mapping):
+            raise ValueError('目标字段不能重复')
+        if self.name.casefold() in {item['name'].casefold() for item in collect.SOURCES.values()}:
+            raise ValueError('自动采集来源不能通过手工入口配置')
+        return self
+
+
+@router.get('/manual-sources', summary='管理员查看手工登记来源', **contract(list[ManualSource]))
+def manual_sources(db=Depends(connection)):
+    table = tables()['data_source']
+    return [dict(id=r.id, version=r.config_version, name=r.name, url=r.entry_url,
+                 license_note=r.access_policy['license_note'], license_status=r.license_status,
+                 enabled=bool(r.enabled), interval_minutes=r.schedule['interval_minutes'],
+                 rate_limit=r.access_policy['rate_limit'], mapping=r.field_mapping)
+            for r in db.execute(select(table).where(table.c.config_version.like('manual-v1-%')).order_by(table.c.id))
+            if r.access_policy.get('mode') == 'manual-v1']
+
+
+@router.post('/manual-sources', summary='新增或修改手工登记来源', **contract(dict, True))
+def save_manual_source(data: ManualSource, actor=Depends(auth.require_csrf)):
+    table = tables()['data_source']
+    version = 'manual-v1-' + uuid.uuid4().hex
+    values = dict(name=data.name, entry_url=data.url, config_version=version, enabled=data.enabled,
+                  license_status=data.license_status, field_mapping=data.mapping,
+                  schedule={'interval_minutes': data.interval_minutes},
+                  access_policy={'mode': 'manual-v1', 'rate_limit': data.rate_limit, 'license_note': data.license_note})
+    with verified_mutation(actor) as db:
+        if data.id is None:
+            if data.version is not None:
+                raise HTTPException(409, '新增来源不能带旧版本')
+            if db.scalar(select(table.c.id).where(table.c.entry_url == data.url).limit(1).with_for_update()):
+                raise HTTPException(409, '该入口已有配置，请核对原来源')
+            key = db.execute(insert(table).values(**values)).inserted_primary_key[0]
+        else:
+            key = data.id
+            old = db.execute(select(table).where(table.c.id == key).with_for_update()).first()
+            if not old or old.access_policy.get('mode') != 'manual-v1' or not old.config_version.startswith('manual-v1-'):
+                raise HTTPException(404, '手工来源不存在')
+            if data.version != old.config_version or data.url != old.entry_url:
+                raise HTTPException(409, '来源已变更或尝试替换入口，请重新读取或新增来源')
+            db.execute(update(table).where(table.c.id == key).values(**values))
+        audit(db, actor.id, key, 'MANUAL_SOURCE_SAVE', entity_type='data_source',
+              version=version, enabled=data.enabled, license_status=data.license_status)
+        return dict(id=str(key), version=version)
+
+
+@router.get('/operations', summary='管理员读取任务、审核与索引积压', **contract(dict))
+def operations(request: Request, db=Depends(connection)):
+    t = tables()
+    task, review, claim = (t[k].c for k in ('ingestion_task', 'etl_record_result', 'claim_application'))
+    def count(condition):
+        return db.scalar(select(func.count()).where(condition))
+    finished = count(task.status.in_(['FAILED', 'SUCCEEDED']))
+    failed = count(task.status == 'FAILED')
+    stale = func.to_seconds(func.utc_timestamp()) - func.to_seconds(func.coalesce(task.heartbeat_at, task.started_at, task.created_at))
+    lag = None
+    if 'search_dirty' in t:
+        dirty, works = t['search_dirty'], t['achievement']
+        lag = db.scalar(select(func.max(func.to_seconds(func.utc_timestamp()) - func.to_seconds(works.c.updated_at)))
+                        .select_from(dirty.join(works, dirty.c.id == works.c.id)))
+    return dict(oldest_dirty_work_seconds=lag, finished=finished, failed=failed, failure_rate=failed / finished if finished else None,
+                stale_tasks=count((task.status == 'RUNNING') & (stale > 300)),
+                pending_reviews=count(review.status == 'REVIEW_REQUIRED'),
+                pending_claims=count(claim.status.in_(['PENDING_VERIFICATION', 'PENDING_REVIEW'])),
+                dirty_records=db.scalar(select(func.count()).select_from(t['search_dirty'])) if 'search_dirty' in t else None,
+                server_errors=getattr(request.app.state, 'server_errors', 0))

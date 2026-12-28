@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type Achievement } from '../api'
-import { detailLink, searchQuery } from '../research'
+import { detailLink, fragments, searchQuery } from '../research'
 
 const route = useRoute(), router = useRouter()
 const term = ref(''), selected = ref<string[]>([])
@@ -79,6 +79,11 @@ void find()
       <article v-for="item in result.items" :key="item.id" class="result-card">
         <span>{{ typeNames[item.achievement_type] }} · {{ item.year ?? '年份未知' }} {{ item.synthetic ? '· 模拟数据' : '' }}</span>
         <h2><RouterLink :to="detailLink(item, route.query)">{{ item.title }}</RouterLink></h2>
+        <p v-if="item.excerpt" class="excerpt">
+          <template v-for="(part, i) in fragments(item.excerpt, route.query)" :key="i">
+            <mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template>
+          </template>
+        </p>
       </article>
       <div v-if="page > 1 || result.total > 10" class="pagination">
         <button :disabled="page <= 1" @click="turn(page-1)">上一页</button>

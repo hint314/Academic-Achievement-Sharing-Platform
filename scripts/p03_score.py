@@ -21,7 +21,10 @@ def score(data, results):
 
 
 if __name__ == '__main__':
-    path = Path(__file__).resolve().parents[1] / 'backend/tests/p03_results.json'
+    if len(sys.argv) not in (2, 3) or len(sys.argv) == 3 and sys.argv[2] != '--relevance':
+        raise SystemExit('用法：python scripts/p03_score.py 标注文件 [--relevance]')
+    filename = 'p03_ranked.json' if len(sys.argv) == 3 else 'p03_results.json'
+    path = Path(__file__).resolve().parents[1] / 'backend/tests' / filename
     result = score(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig')),
                    json.loads(path.read_text(encoding='utf8')))
     for term, n in result.items():
