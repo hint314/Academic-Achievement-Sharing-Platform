@@ -45,3 +45,15 @@ test('刷新时清除旧统计，失败后可重试', async ({ page }) => {
   await page.getByRole('button', { name: '重试' }).click()
   await expect(page.getByText('暂无符合公开条件的成果。')).toBeVisible()
 })
+
+test('全库分布样本提示以 30 项为界', async ({ page }) => {
+  for (const total of [29, 30]) {
+    await page.route('**/api/statistics', route => route.fulfill({ json: {
+      ...sample, total, by_type: { paper: total }, by_year: [{ year: 2025, count: total }],
+      by_field: [{ key: '1', label: '数学', count: total }],
+    } }), { times: 1 })
+    await page.goto('/overview')
+    await expect(page.getByText(`公开成果总量 ${total} 项`)).toBeVisible()
+    await expect(page.getByText(/样本有限，公开成果/)).toHaveCount(total < 30 ? 1 : 0)
+  }
+})

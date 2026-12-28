@@ -100,3 +100,20 @@ def test_invalid_snapshot_is_rebuilt(stats_cache, client, work, problem):
     assert result['by_field'][0]['label'] != '筛选快照'
     assert sum(item['count'] for item in result['by_year']) <= 1
     assert sum(result['by_type'].values()) == 1
+
+
+def test_statistics_on_read_committed_connection(stats_cache, client, work, monkeypatch):
+    from app.main import app
+
+    def read_committed():
+        with db.engine().connect() as conn:
+            yield conn.execution_options(isolation_level='READ COMMITTED')
+
+    monkeypatch.setitem(app.dependency_overrides, db.connection, read_committed)
+    assert ingest(work) == 'published'
+    assert read(client)['total'] == 1
+    with db.engine().begin() as conn:
+        snapshot = db.tables()['statistics_snapshot']
+        assert conn.scalar(snapshot.select().with_only_columns(snapshot.c.definition_version)) == 'primary-field-v3'
+        conn.execute(update(db.tables()['data_source']).values(license_status='DENIED'))
+    assert read(client)['total'] == 0

@@ -47,6 +47,7 @@ async function open(event: Event) {
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="model">
       <p>{{ filter }} · 全时段 · {{ model.sample_size }} 项公开成果 · {{ model.collaborators }} 位公开合作者</p>
+      <p v-if="model.sample_size < 30">样本有限，合作次数仅供参考。</p>
       <p v-if="model.synthetic_count">其中 {{ model.synthetic_count }} 项为模拟数据，仅用于演示。</p>
       <p v-if="!model.edges.length">样本不足，当前没有共同成果达到 2 项的公开合作者。</p>
       <ul v-else>

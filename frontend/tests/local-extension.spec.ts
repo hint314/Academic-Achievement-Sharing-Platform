@@ -25,6 +25,7 @@ test('移动端筛选、学者检索和合作统计', async ({ page }) => {
   await page.getByText('查看学者合作网络').click()
   await expect(page.getByText(/其中 1 项为模拟数据/)).toBeVisible()
   await expect(page.getByText(/样本不足，当前没有/)).toBeVisible()
+  await expect(page.getByText('样本有限，合作次数仅供参考。')).toBeVisible()
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBeTruthy()
 })
 

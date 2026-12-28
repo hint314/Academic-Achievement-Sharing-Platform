@@ -49,7 +49,7 @@ const distributions = computed(() => {
   <article class="overview" :aria-busy="loading">
     <header class="banner">
       <h1>数据概览</h1>
-      <p>全库公开成果 · 主领域、类型与年度分布</p>
+      <p>全时段公开成果 · 主领域、类型与年度分布</p>
     </header>
     <p v-if="loading" role="status">正在统计公开成果…</p>
     <div v-else-if="failed" class="summary">
@@ -64,7 +64,7 @@ const distributions = computed(() => {
         <button @click="load">刷新统计</button>
       </div>
       <p v-if="!stats.total" role="status">暂无符合公开条件的成果。</p>
-      <p v-else-if="stats.total < 30" class="notice">样本不足 30 项，分布仅供参考。</p>
+      <p v-else-if="stats.total < 30" class="notice">样本有限，公开成果不足 30 项，分布仅供参考。</p>
       <div v-if="stats.total" class="charts">
         <section v-for="(group, index) in distributions" :key="group.title">
           <h2>{{ group.title }}<small>单位：项</small></h2>

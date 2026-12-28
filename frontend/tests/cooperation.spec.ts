@@ -65,6 +65,7 @@ for (const width of [1366, 390]) {
     const panel = page.getByRole('region', { name: /论文合著图/ })
     await panel.getByText('查看合著图').click()
     await expect(panel).toContainText('1 篇已不可用')
+    await expect(panel).toContainText('样本有限')
     await expect(panel.locator('circle')).toHaveCount(3)
     await expect(panel.locator('line')).toHaveCount(2)
     const pairs = panel.locator('.pair')
