@@ -189,3 +189,22 @@ def test_license_revoked_during_search(fresh_mysql, client, work):
     for params in ({}, {'q': work['title']}):
         result = client.get('/api/achievements', params=params).json()
         assert result['total'] == 0 and result['items'] == []
+
+
+def test_same_title_year_and_author_across_pages(fresh_mysql, client, work):
+    for i in range(9):
+        assert ingest(dict(work, id=work['id'] + str(i), title=f'样本{i}')) == 'published'
+    a = db.tables()['achievement']
+    with db.engine().begin() as conn:
+        ids = conn.scalars(select(a.c.id).order_by(a.c.id)).all()
+        # 保留一条只匹配作者的成果，其余同时命中标题和作者。
+        conn.execute(update(a).where(a.c.id != ids[3]).values(title='Fixture 同名'))
+        conn.execute(update(a).where(a.c.id == ids[5]).values(year=None))
+
+    expected = [str(i) for i in ids if i != ids[5]] + [str(ids[5])]
+    for sort in ('newest', 'oldest'):
+        for page in range(1, 7):
+            params = dict(q='Fixture', page=page, page_size=2, sort=sort)
+            result = client.get('/api/achievements', params=params).json()
+            assert result['total'] == len(expected)
+            assert [item['id'] for item in result['items']] == expected[2 * page - 2:2 * page]
