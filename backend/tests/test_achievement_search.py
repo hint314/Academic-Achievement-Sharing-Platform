@@ -1,5 +1,5 @@
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, event, select, update
 
 from app import db
 from test_public_chain import ingest, work
@@ -141,3 +141,70 @@ def test_year_order_preserves_matching_set(client, work):
 @pytest.mark.parametrize('field_id', ['', 'graph', 0, -1, 2**64])
 def test_invalid_field_id(client, field_id):
     assert client.get('/api/achievements', params={'field_id': field_id}).status_code == 422
+
+
+def test_filtered_empty_page_reads_candidates_once(fresh_mysql, client, work):
+    assert ingest(work) == 'published'
+    reads = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        if 'keyword_hits' in statement:
+            reads.append(statement)
+
+    engine = db.engine()
+    event.listen(engine, 'before_cursor_execute', record)
+    try:
+        page = client.get('/api/achievements', params={'q': work['title'], 'page': 2}).json()
+    finally:
+        event.remove(engine, 'before_cursor_execute', record)
+    assert page['total'] == 1 and page['items'] == []
+    assert len(reads) == 1
+
+
+def test_search_requires_source_even_when_every_license_is_approved(fresh_mysql, client, work):
+    assert ingest(work) == 'published'
+    path = '/api/achievements'
+    page = client.get(path).json()
+    assert page['total'] == 1
+    links = db.tables()['achievement_source']
+    with db.engine().begin() as conn:
+        conn.execute(delete(links).where(links.c.achievement_id == int(page['items'][0]['id'])))
+    for params in ({}, {'q': work['title']}, {'page': 2}):
+        result = client.get(path, params=params).json()
+        assert result['total'] == 0 and result['items'] == []
+
+
+def test_license_revoked_during_search(fresh_mysql, client, work):
+    from app.main import public_condition
+
+    assert ingest(work) == 'published'
+    tables = db.tables()
+    source = tables['data_source']
+    with db.engine().connect().execution_options(isolation_level='REPEATABLE READ') as reader:
+        visible = public_condition(tables, reader=reader)
+        with db.engine().begin() as writer:
+            writer.execute(update(source).where(source.c.name == 'OpenAlex').values(license_status='DENIED'))
+        # 已开始的请求使用一致快照，之后的新请求必须读到撤销。
+        assert reader.scalar(select(tables['achievement'].c.id).where(visible)) is not None
+    for params in ({}, {'q': work['title']}):
+        result = client.get('/api/achievements', params=params).json()
+        assert result['total'] == 0 and result['items'] == []
+
+
+def test_same_title_year_and_author_across_pages(fresh_mysql, client, work):
+    for i in range(9):
+        assert ingest(dict(work, id=work['id'] + str(i), title=f'样本{i}')) == 'published'
+    a = db.tables()['achievement']
+    with db.engine().begin() as conn:
+        ids = conn.scalars(select(a.c.id).order_by(a.c.id)).all()
+        # 保留一条只匹配作者的成果，其余同时命中标题和作者。
+        conn.execute(update(a).where(a.c.id != ids[3]).values(title='Fixture 同名'))
+        conn.execute(update(a).where(a.c.id == ids[5]).values(year=None))
+
+    expected = [str(i) for i in ids if i != ids[5]] + [str(ids[5])]
+    for sort in ('newest', 'oldest'):
+        for page in range(1, 7):
+            params = dict(q='Fixture', page=page, page_size=2, sort=sort)
+            result = client.get('/api/achievements', params=params).json()
+            assert result['total'] == len(expected)
+            assert [item['id'] for item in result['items']] == expected[2 * page - 2:2 * page]

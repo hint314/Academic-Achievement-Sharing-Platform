@@ -1,0 +1,41 @@
+[
+  {
+    "kind": "patent",
+    "external_id": "US6285999B1",
+    "title": "Method for node ranking in a linked database",
+    "year": 2001,
+    "url": "https://patents.google.com/patent/US6285999B1/en",
+    "number": "US6285999B1",
+    "venue": "US",
+    "contributors": [
+      {
+        "name": "Lawrence Page"
+      }
+    ]
+  },
+  {
+    "kind": "project",
+    "external_id": "945539",
+    "title": "Human Brain Project Specific Grant Agreement 3",
+    "year": 2020,
+    "url": "https://cordis.europa.eu/project/id/945539",
+    "number": "945539",
+    "venue": "European Union Horizon 2020"
+  },
+  {
+    "kind": "award",
+    "external_id": "physics-2024",
+    "title": "The Nobel Prize in Physics 2024",
+    "year": 2024,
+    "url": "https://www.nobelprize.org/prizes/physics/2024/summary/",
+    "venue": "Royal Swedish Academy of Sciences",
+    "contributors": [
+      {
+        "name": "John J. Hopfield"
+      },
+      {
+        "name": "Geoffrey Hinton"
+      }
+    ]
+  }
+]

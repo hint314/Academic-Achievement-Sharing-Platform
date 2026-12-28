@@ -41,6 +41,12 @@ async function copyCitation() {
     copyStatus.value = '请选中文字手动复制'
   }
 }
+function fragments(text: string) {
+  const q = typeof route.query.q === 'string' ? route.query.q.trim() : ''
+  if (!q || q.length > 200) return [text]
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return text.split(new RegExp('(' + escaped + ')', 'gi'))
+}
 </script>
 
 <template>
@@ -70,11 +76,12 @@ async function copyCitation() {
       </div>
       <section v-if="detail.abstract">
         <h2>摘要</h2>
-        <p class="bio-text">{{ detail.abstract }}</p>
+        <p class="bio-text"><template v-for="(part, i) in fragments(detail.abstract)" :key="i"><mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
       </section>
       <section>
         <h2>成果信息</h2>
         <dl class="metadata">
+          <template v-if="detail.fields?.length"><dt>研究领域</dt><dd>{{ detail.fields.join('、') }}</dd></template>
           <dt>成果编号</dt><dd>{{ detail.id }}</dd>
           <template v-for="field in fields" :key="field.key">
             <dt>{{ field.label }}</dt><dd>{{ field.text }}</dd>

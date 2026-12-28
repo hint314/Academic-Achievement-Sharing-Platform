@@ -191,6 +191,8 @@ def blockers_for(row, kind=None):
         problems.append('TARGET_MISSING')
     if row.current_merged_into_id is not None:
         problems.append('TARGET_MERGED')
+    if kind == 'CANDIDATE_DUPLICATE' and (row.normalized_payload or {}).get('blocked'):
+        problems.append('MAPPING_CONFLICT')
     if (kind == 'CANDIDATE_DUPLICATE' and row.mapped_achievement_id is not None
             and row.mapped_achievement_id != row.target_id):
         problems.append('MAPPING_CONFLICT')
@@ -255,23 +257,22 @@ def review_list(
     db=Depends(connection),
 ):
     t = tables()
-    statement = review_statement(t).order_by(
-        t['etl_record_result'].c.created_at.desc(), t['etl_record_result'].c.id.desc()
-    )
+    etl = t['etl_record_result']
+    # 与 kind_for 的优先级一致，同时携带两个标记的记录只算一次。
+    duplicate = func.json_contains(etl.c.issues, json.dumps('CANDIDATE_DUPLICATE')) == 1
+    changed = func.json_contains(etl.c.issues, json.dumps('SOURCE_CHANGED_REVIEW_REQUIRED')) == 1
+    condition = {'CANDIDATE_DUPLICATE': duplicate, 'SOURCE_CHANGE': changed & ~duplicate,
+                 None: duplicate | changed}[kind]
+    condition &= func.json_type(etl.c.issues) == 'ARRAY'
     if status:
-        statement = statement.where(t['etl_record_result'].c.status == status)
-    rows = []
-    for row in db.execute(statement):
-        if kind_for(row.issues) is None:
-            continue
-        item = detail_view(row)
-        if kind is None or item['kind'] == kind:
-            rows.append(item)
-    start = (page - 1) * page_size
-    return {
-        'items': rows[start:start + page_size], 'total': len(rows),
-        'page': page, 'page_size': page_size,
-    }
+        condition &= etl.c.status == status
+    total = db.scalar(select(func.count()).select_from(etl).where(condition))
+    ids = (select(etl.c.id).where(condition).order_by(etl.c.created_at.desc(), etl.c.id.desc())
+           .offset((page-1)*page_size).limit(page_size).subquery())
+    statement = review_statement(t).join(ids, ids.c.id == etl.c.id).order_by(
+        etl.c.created_at.desc(), etl.c.id.desc())
+    return dict(items=[detail_view(row) for row in db.execute(statement)], total=total,
+                page=page, page_size=page_size)
 
 
 @router.get('/reviews/{review_id}', summary='查看复核记录与当前规范成果',
@@ -376,10 +377,33 @@ def approve_source_change(db, t, row, actor_id, payload):
     return new_version
 
 
-def approve_duplicate(db, t, row, actor_id, payload):
+def only_field_changes(db, t, achievement, proposal):
+    # 普通来源的审核不依赖辅助领域。版本缺档或混入其他修订都保持冲突。
+    previous = proposal.get('target_version')
+    if proposal.get('policy') != 'source_review' or not str(previous).isascii() or not str(previous).isdigit():
+        return False
+    start = int(previous)
+    if not 0 < start < achievement.version:
+        return False
+    revision = t['achievement_revision']
+    versions = db.scalars(select(revision.c.aggregate_version).where(
+        revision.c.achievement_id == achievement.id,
+        revision.c.aggregate_version.between(start + 1, achievement.version),
+        revision.c.rule_version == 'catalog-v1', revision.c.reason == '维护辅助领域',
+    ).with_for_update()).all()
+    return len(versions) == achievement.version - start
+
+
+def approve_duplicate(db, t, row, actor_id, payload, *, automatic=False):
     achievement = db.execute(select(t['achievement']).where(
         t['achievement'].c.id == row.target_id
     ).with_for_update()).one()
+    target_version = row.normalized_payload.get('target_version')
+    if target_version and (achievement.publication_status != 'PUBLISHED' or achievement.merged_into_id or
+                           (str(achievement.version) != target_version and
+                            not only_field_changes(db, t, achievement, row.normalized_payload))):
+        raise HTTPException(409, '候选成果已变化，请重新核对')
+    rule = 'catalog-match-v2' if automatic else 'manual-review-v1'
     mapping = t['achievement_source']
     existing = db.execute(select(mapping).where(
         mapping.c.source_record_id == row.source_record_id
@@ -393,8 +417,9 @@ def approve_duplicate(db, t, row, actor_id, payload):
     ).scalars().all()
     db.execute(insert(mapping).values(
         achievement_id=achievement.id, source_record_id=row.source_record_id,
-        match_method='MANUAL_CANDIDATE_REVIEW', confidence=Decimal('1.0000'),
-        reviewed_by=actor_id, source_values=row.normalized_payload,
+        match_method='CATALOG_MATCH' if automatic else 'MANUAL_CANDIDATE_REVIEW',
+        confidence=Decimal(str(row.normalized_payload['score'])) if automatic else Decimal('1.0000'),
+        reviewed_by=None if automatic else actor_id, source_values=row.normalized_payload,
     ))
     new_sources = db.execute(
         select(mapping.c.source_record_id).where(mapping.c.achievement_id == achievement.id)
@@ -411,15 +436,15 @@ def approve_duplicate(db, t, row, actor_id, payload):
     revision_id = db.execute(insert(t['achievement_revision']).values(
         achievement_id=achievement.id, aggregate_version=new_version,
         snapshot=achievement_snapshot(db, t, current, row.source_revision_id),
-        actor_id=actor_id, reason='人工复核确认重复来源：' + payload.reason,
-        rule_version='manual-review-v1',
+        actor_id=actor_id, reason='多字段匹配关联来源' if automatic else '人工复核确认重复来源：' + payload.reason,
+        rule_version=rule,
     )).inserted_primary_key[0]
     db.execute(insert(t['update_record']).values(
         revision_id=revision_id, field_path='source_record_ids',
         old_value=[str(value) for value in old_sources],
         new_value=[str(value) for value in new_sources], source_record_id=row.source_record_id,
-        manual_override=True, target_type='achievement', target_id=achievement.id,
-        actor_id=actor_id, rule_version='manual-review-v1',
+        manual_override=not automatic, target_type='achievement', target_id=achievement.id,
+        actor_id=actor_id, rule_version=rule,
     ))
     db.execute(insert(t['outbox_event']).values(
         achievement_id=achievement.id, aggregate_version=new_version, event_type='UPSERT',

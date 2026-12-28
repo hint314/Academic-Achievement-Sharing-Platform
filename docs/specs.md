@@ -5,13 +5,13 @@
 | 需求 | 主入口 | 已有验证 | 剩余工作 |
 |---|---|---|---|
 | FR-01～05 采集 | [任务接口](../backend/app/collection_tasks.py)、[执行器](../backend/app/collection_executor.py)、CLI | [任务回归](../backend/tests/test_collection_tasks.py)覆盖权限、重放与恢复 | 增量调度 |
-| FR-06～15 清洗和消歧 | collect.import_record、save_authors | [复核测试](../backend/tests/test_reviews.py)覆盖 DOI 重复、来源变更、权限和审计回滚 | 四类来源、复杂模糊匹配 |
-| FR-16～18 领域 | collect.field_for_work、research_field | 公开链路含分类夹具 | 领域树维护、版本和防环 |
+| FR-06～15 清洗和消歧 | collect.import_record、save_authors | [复核测试](../backend/tests/test_reviews.py)覆盖 DOI 重复、来源变更、权限和审计回滚 | [分类导入与复核](../backend/tests/test_catalog.py)已覆盖四类元数据，待用独立标注集评估误合并率 |
+| FR-16～18 领域 | collect.field_for_work、research_field | 公开链路含分类夹具 | [分类管理](../backend/app/catalog.py)已接入，历史统计按版本复现待验收 |
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
-| FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签、成果关联和纠错 |
-| FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性、独立学者检索 |
-| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[关系样例](../frontend/src/components/SampleRelations.vue) | [快照复用、撤权与空集](../backend/tests/test_statistics_v2.py) | 机构排名和合作图目前使用固定样例，尚未接入真实数据 |
-| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，认领回归覆盖审计失败回滚 | 监控与存储层日志保护验证 |
+| FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签与跨来源争议处理 |
+| FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性评估 |
+| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[论文合著图](p08-cooperation.md) | [统计快照](../backend/tests/test_statistics_v2.py)、[取样可见性](../backend/tests/test_cooperation.py)、[合著边权](../frontend/tests/cooperation.spec.ts) | 概览按公开论文取样，保留独立的固定撤权样例。[机构排名与学者网络](../backend/app/discovery.py)沿用各自的统计条件 |
+| FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py、audit_summary.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，[只读命令](p01-integration.md#三阶段审计汇总)按时间窗口汇总操作与结果，认领回归覆盖审计失败回滚 | 持续监控与正式库授权证据待补。[隔离库日志保护](p03-p0.md)已验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。
 
@@ -65,11 +65,11 @@
 
 验收须覆盖同门户并发申请、审批与撤回竞争、停用申请人、管理员自审、审计失败回滚。审批通过时角色、授权、回执和审计同事务提交。申请人详情不能包含 review_history 和 applicant_login。门户编辑使用完整可编辑字段，未提供 homepage_url 会清空主页。
 
-规划中的遗漏成果和归属纠错先记录申请，禁止前端直接改写 achievement_scholar。公共元数据、归属变化或低可信匹配须复核。验收检查申请人、管理员、无关学者三种身份和修改前后值。
+遗漏成果和归属纠错先记录申请，禁止前端直接改写 achievement_scholar。公共元数据、归属变化或低可信匹配须复核。验收检查申请人、管理员、无关学者三种身份和修改前后值。
 
 ## 检索、统计和公开口径
 
-当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次重新核对公开成果及统计维度。UTC 当天的 v2 快照与当前数据一致时复用分布，否则重新聚合并写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
+当前 `GET /api/statistics` 按全库公开成果计数。新增 `by_field` 按主领域返回字符串 ID `key`、名称 `label` 和数量 `count`，数量降序、同量按 ID 升序。未知年份仅从年度分布略去。每次重新核对公开成果及统计维度。默认沿用 UTC 当天的 v2 快照与逐行指纹校验。启用完整触发器且事务隔离级别为可重复读时，v3 使用变更版本。两种模式都只复用当日、无筛选、创建时间不晚于查询时刻的快照。版本依据或响应结构异常，类型、主领域合计与样本量不符，年度合计超过总数，或分组出现重复键、非正计数时重新聚合。未命中时先按成果类型、年份和主领域 ID 聚合，再查询领域名称和分类版本，写入 `statistics_snapshot`。起止日期表示快照观察日，未限制成果发表日期。并发请求可能留下相同快照。筛选联动和快照令牌仍属规划。
 
 现行 `GET /api/achievements?q=graph&achievement_type=paper&year=2025&sort=newest&page=1&page_size=10` 按题名或作者姓名命中。可选 open_access 为 OPEN、CLOSED、UNKNOWN。排序 newest 或 oldest，年份空值置后，同年按 ID 升序。无命中返回 200 和空 items。`GET /api/statistics` 返回全库 total、by_type、by_year、by_field、definition、generated_at，年份为空的成果只参与总数和类型计数。
 
@@ -89,3 +89,70 @@
 正式验收准备至少一万条学术成果，区分真实与模拟来源，演示采集、清洗、入库、检索、统计及至少一项创新。以常用检索 P95 ≤ 2 秒为架构目标，报告数据分布、并发和测试环境。管理员按时间、操作者、对象及结果查审计，普通用户无修改入口。监控任务失败率、索引延迟、审核积压及接口异常。
 
 每项开发保留 SPEC 评审、对应提交、测试和人工修正证据。课程要求至少三个核心模块行覆盖率达到 80%，至少三个 AI 生成后人工修正案例，答辩演示至少两项 Agentic Coding 实践。五类代码智能体任务、提示词版本与效果、人工和 AI 审查差异、CodeArts 构建测试部署记录按实际发生收集。超过一小时的 AI 任务预设人工检查点。
+
+## 成果发现与门户申请
+
+- FR-27～30：成果检索可追加机构名称 institution、已许可来源名称 source。学者名独立查询只列公开门户及其公开成果。摘要高亮使用纯文本。
+- FR-31～33：以一个公开学者为中心，按主领域和署名机构过滤公开成果，合作人数按公开门户去重。共同成果按成果 ID 去重，至少两项才展示合作边。仅展示最强的 20 条边并注明统计时间和样本量。
+- FR-25、25a：已认领学者提交已有成果的补录或移除申请，管理员复核后只改变门户展示。未入库成果及公共元数据更正作为待核线索，不自动写入公共成果。输入说明和审核理由仅对申请人与管理员可见。
+- 查询与展示口径：姓名搜索按当前核实的学者关联计数，固定每页 10 人。机构筛选表示成果中至少一位署名者有匹配机构，不推断学者当前任职。统计包含公开模拟成果时单列数量。摘要只高亮已有命中项中的关键词，不提供摘要全文检索。
+- 演示入口：成果发现 → 按姓名查找学者 → 查看学者合作网络。学者在个人账户 → 查看门户授权 → 管理成果与查看申请提交。管理员在成果复核 → 审核学者成果申请处理。审批前复验授权、可见性和成果版本，拒绝重复审批。审核记录每页 20 条。
+- 启动新版后端前，在 backend 目录对自己的开发库运行 `python -m app.cli migrate`，新增 103_01 门户申请表和 103_02 办理记录表。测试只使用独立数据库。尚需单独验收跨来源身份冲突处理与公共元数据变更、真实非论文数据、分类树管理、消歧复核联动、大规模性能与课程工程证据。
+
+### FR-25a 受理后核实
+
+1. 管理员进入成果复核 → 审核学者成果申请。默认展示待审核，选择“已受理待核实”查询 `GET /api/me/portal-requests?stage=ACCEPTED`，选择“线索办理记录”查询 FINISHED。申请人始终只能查询自己的记录。已受理但未办结的相同线索不能重复提交。对同一门户、同一成果和同一操作（ADD、REMOVE、CORRECT），待审核或已受理未办结时更换说明也返回 409。NEW 没有成果编号，按线索区分。相同请求键与相同内容重放返回原申请，复用键修改内容返回 409。
+2. 补录先用既有采集流程导入来源并确认公开，管理员填入编号，预览成果和署名。未关联申请人的成果不能办结。核实只登记结果，不重复创建成果。
+3. 归属纠错选择指定成果的原学者，限同名误关联至未认领、无 ORCID 的学者，且不得存在机构冲突、人工保护或重复关联。仅修正这一项的学者编号，保留原始姓名、顺序、来源标识和机构记录，不合并学者。其他情况需另行核实。
+4. 管理员提交 `POST /api/admin/portal-requests/{key}/resolve`。核实通过传 confirm=true、reason、achievement_id、expected_version，纠错另传 previous_scholar_id。事务内复验申请人权限、公开条件与版本。成功返回 RESOLVED，纠错同步写版本快照、修改前后值、审计与索引更新事件。撤权、版本过期或重复办理返回 409。关闭传 confirm=false 和 reason，返回 CLOSED，保留原因，不更新成果。
+5. 申请人可在门户申请记录看办理结果，已核实项可跳转公开详情。申请和受理记录保留，最终状态由办理记录计算。线索、审核意见和办理依据不写入公开成果。
+6. 同一门户和成果已有编号更大的展示申请获批后，旧单不能再批准，仍可驳回。归属纠错核对原始署名、原学者和申请人三方的已知机构，出现不同机构编号则返回 409。办理时遇到版本冲突须重新预览。写入成功但刷新失败时，保留成功回执并提示刷新，不能继续操作旧列表。
+
+## 第四阶段开发记录
+
+### FR-16～18 分类管理
+
+管理员从成果复核 → 领域管理与成果导入进入。按名称、编码、别名查找，留空按上级列出子节点。每次至多 100 项。支持非固定层数，根领域的 parent_id 为空。手工分类可改编码，来源分类保留外部编码。更新携带 version，锁定祖先链，拒绝自环、祖先回挂与过期写入。audit_log 保存修改前后内容、时间和操作者，界面列出最近 50 次修改。
+
+主领域沿用 achievement.primary_field_id。修改辅助领域时读取成果当前版本，传完整编号列表，去重并排除主领域。空列表用于清除辅助关联。修改成功后记录审计、成果修订和索引更新事件。主领域筛选和统计默认口径不变。成果发现页通过“跨领域检索”独立入口查询辅助领域。搜索显式设置 include_secondary=true 后才计入辅助关联。详情按主领域在前返回 fields。
+
+### FR-06～15 批量导入与消歧
+
+分类导入走 [registry.py](../backend/app/registry.py)，使用 [四类导入说明](data-sources.md#按来源批量导入) 和 [样例](examples/catalog.json)。不接管原 OpenAlex、DBLP 采集执行器或大批量快照。原有 DOI 复核流程保持有效。
+
+成果规则 catalog-match-v2 按类型隔离，先核对 DOI、专利号、项目批准号，再对同类型、相邻年份、题名前四字符相同的记录打分。最多取 101 条，出现多个疑似候选、超限或人工保护时禁止自动关联。来源冲突优先复核。题名与摘要用双字词频余弦，作者用 Jaccard。同年得 1、相差一年得 0.6。强编号一致得 1，弱标识按题名 45%、作者 25%、年份 10%、来源 10%、摘要 10% 求和。低于 0.75 独立入库，0.75 至不足 0.90 进原复核队列，达到 0.90 且未触发保护才追加来源。既有成果字段不被自动覆盖。作者冲突、多语言同编号、候选版本变化均有保护。候选得分达到 0.75 时，任一侧存在规范化后重名或空署名都转人工复核，包括稳定编号一致的情况。
+
+分类登记导入在首次建档时保存格式和校验位正确、在该条成果中仅出现一次且尚未被占用的 ORCID。校验位遵循 [ORCID 标识符规则](https://support.orcid.org/hc/en-us/articles/360006897674-Structure-of-the-ORCID-Identifier)，仅用于排除录入错误。同条记录重复使用或校验位错误的编号只留在来源证据中。已有编号由原学者保留，低分或待复核的新档不重复占用。历史未绑定记录不自动回填。
+
+学者规则按 ORCID 35%、机构编号 20%、姓名别名 15%、公开域名 10%、合作者 10%、领域 10% 计算。无可靠 ORCID 时其余特征合计不超过 0.65，保持独立。对库内已有 ORCID 精确匹配者最多取 500 行署名证据。低于 0.70 独立，0.70 至不足 0.88 转人工，达到 0.88 且无强冲突才关联。姓名与机构同时冲突或 ORCID 冲突禁止自动关联。人工通过时只改当前署名，包含版本、来源、原门户认领和人工保护检查，不移动其他成果或授权。暂不决定保留待办。已作决定可按状态查看。自动关联在同一事务写入 IDENTITY_AUTO，记录操作人、候选记录、成果及来源记录编号，不复制姓名或 ORCID。审计失败时回滚数据库变更。
+
+分类、辅助领域、登记导入、署名决定、门户认领、门户编辑、展示申请及其审核和办结在写事务内复核并共享锁定账号与会话。会话失效或账号停用返回 401，当前角色与入口鉴权时不一致返回 403，不执行本次写入。门户授权与成果版本仍分别校验。
+
+### 验收与局限
+
+在仅供测试的 MySQL 环境，切换到 backend 后运行下列命令。coverage 是本机测试工具，不加入生产依赖。浏览器验证沿用仓库根目录 scripts/test-browser.py。隔离库用合成的 OpenAlex 题名修订和同 DOI 的 DBLP 记录，实测驳回修订、合并来源、刷新重读、公开详情和审计。该用例不拦截接口，不需要外部数据源。
+
+```powershell
+python -m coverage run --source=app -m pytest tests -q
+python -m coverage report
+python -m pytest -q -s tests/benchmark_catalog.py
+python contract.py
+```
+
+十万条基准只测本地 TestClient 到 MySQL 的常用题名检索，不含外网、云存储、并发写入与真实分布。前缀召回可能漏掉改写与跨语言弱标识，回归样本不能推断泛化准确率。目前没有一键撤销已确认关联的操作，回退代码须保留迁移、原始证据和已有决定。分类历史记录不能替代历史统计快照。正式部署前协调 103_03、103_04 编号和新增索引构建窗口。
+
+## P0 隔离验收
+
+FR-10～15、31、36 的匹配条件、机构统计接口和审计测试见[专项核验](p03-p0.md)。GET /api/statistics/institutions 返回 items、sample_size 和 generated_at，按全时段公开且非模拟成果计算，最多展示 20 家有效机构。无 DOI 弱匹配为显式实验，默认保持旧批次口径。FR-27～29 的 20 条冻结查询已完成人工盲标，本地 Precision@10 为 0.980（196/200）。
+
+## 统计快照隔离实验
+
+常规启动不建新表，不装触发器。独立测试库可在停止读写时由有权限的账号一次性执行 [enable_statistics_cache.sql](../backend/enable_statistics_cache.sql)，再启动测试进程。不要在共享库或采集库执行。安装失败时停止，不手工补启用标记，也不调整服务器授权。
+
+仅在可重复读事务中、存在启用标记且可见全部七个触发器时，使用独立 v3 快照。变更计数随写事务提交或回滚，按连接分槽，槽 1024 为安装标识。外键保证新增成果必须建立来源关联才能公开，删除关联会使快照失效。若更改外键、绕过触发器写入或恢复备份，弃用该实验库并从空白测试库重新验证。回退应用后继续读 v2，实验结束由测试夹具回收独立库。启用触发器会增加写入开销。
+
+在 backend 执行 `python -m pytest -q tests/test_statistics_cache.py tests/test_statistics_v2.py` 检查两种模式。显式运行 `python -m pytest -s -q tests/benchmark_statistics.py`，同一批十万条模拟成果先测默认路径，再在独立测试库启用版本校验，对照除生成时间以外的完整响应。每组首次请求单列，后续 20 次按第 19 个耗时计算 P95。
+
+## FR-27～30 检索计数与可选增量索引
+
+公开条件、精确计数和字段约定沿用现有契约。筛选命中集支持越界页取总数。仅在独立实验库手动安装时启用检索投影，来源许可变化或修复积压时回退实时查询。见[安装边界、更新与复测](search-incremental.md)。

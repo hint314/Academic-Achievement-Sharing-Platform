@@ -33,6 +33,23 @@ def mutation():
         raise
 
 
+@contextmanager
+def verified_mutation(actor):
+    # 路由鉴权和写入使用不同事务，重新锁定当前账号与会话，避免撤权后继续提交。
+    t = tables()
+    account, session = t['account'], t['auth_session']
+    with mutation() as db:
+        role = db.scalar(select(account.c.role).select_from(account.join(session)).where(
+            account.c.id == actor.id, account.c.active.is_(True),
+            session.c.token_hash == actor.token_hash, session.c.expires_at > auth.now(),
+        ).with_for_update(read=True))
+        if role is None:
+            raise HTTPException(401, '登录已失效，请重新登录')
+        if role != actor.role:
+            raise HTTPException(403, '账号角色已变化，请刷新后重试')
+        yield db
+
+
 class Input(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
 
@@ -202,7 +219,7 @@ def submit_claim(payload: Submission, response: Response, identity=Depends(auth.
     t = tables()
     c, p, grant = (t[n] for n in ('claim_application', 'scholar_portal', 'portal_authorization'))
     digest = fingerprint(payload)
-    with mutation() as db:
+    with verified_mutation(identity) as db:
         # A retry remains valid even after its successful claim's portal is hidden.
         previous = db.execute(select(c).where(c.c.applicant_id == identity.id, c.c.request_key == payload.request_key)).first()
         if previous:
@@ -281,7 +298,7 @@ def admin_claim(claim_id: int, identity=Depends(auth.require_admin), db=Depends(
 @router.post('/me/claims/{claim_id}/materials', summary='追加材料',
              **c.contract(c.ClaimReceipt, 404, 409, 422, access='申请人', write=True))
 def supplement(claim_id: int, payload: Supplement, identity=Depends(auth.require_csrf)):
-    with mutation() as db:
+    with verified_mutation(identity) as db:
         claim = find_claim(db, claim_id, identity, lock=True)
         previous = replay_command(db, claim, identity, payload, 'supplement')
         if previous:
@@ -298,7 +315,7 @@ def supplement(claim_id: int, payload: Supplement, identity=Depends(auth.require
 @router.post('/me/claims/{claim_id}/withdraw', summary='撤回申请',
              **c.contract(c.ClaimReceipt, 404, 409, 422, access='申请人', write=True))
 def withdraw(claim_id: int, payload: Command, identity=Depends(auth.require_csrf)):
-    with mutation() as db:
+    with verified_mutation(identity) as db:
         claim = find_claim(db, claim_id, identity, lock=True)
         previous = replay_command(db, claim, identity, payload, 'withdraw')
         return previous or save_command(db, claim, identity, payload, 'withdraw', status='WITHDRAWN', supplement_requested=False)
@@ -308,7 +325,7 @@ def withdraw(claim_id: int, payload: Command, identity=Depends(auth.require_csrf
              **c.contract(c.ClaimReceipt, 404, 409, 422, access='管理员且非申请人', write=True))
 def decide(claim_id: int, payload: Decision, identity=Depends(auth.require_csrf), admin=Depends(auth.require_admin)):
     t = tables()
-    with mutation() as db:
+    with verified_mutation(identity) as db:
         claim = find_claim(db, claim_id, identity, admin=True, lock=True)
         if claim.applicant_id == identity.id:
             raise HTTPException(403, '不能审核自己的认领申请')
@@ -351,7 +368,7 @@ def decide(claim_id: int, payload: Decision, identity=Depends(auth.require_csrf)
               **c.contract(c.EditablePortal, 404, 409, 422, access='门户授权或管理员', write=True))
 def edit_portal(portal_id: int, payload: PortalEdit, identity=Depends(auth.require_csrf)):
     t = tables()
-    with mutation() as db:
+    with verified_mutation(identity) as db:
         portal = auth.require_portal_access(portal_id, identity, db, lock=True)
         if portal.version != int(payload.expected_version):
             raise HTTPException(409, '门户已被其他操作更新，请刷新后重试')

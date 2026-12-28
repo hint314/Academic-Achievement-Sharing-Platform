@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { samples, summarize } from './sampleRelations'
+import CoauthorGraph from './CoauthorGraph.vue'
 
 const revoked = ref(false)
 const result = computed(() => summarize(revoked.value
@@ -14,6 +15,7 @@ const nodes = computed(() => [...new Set(result.value.edges.flatMap(e => [e.from
 </script>
 
 <template>
+  <CoauthorGraph />
   <section aria-labelledby="sample-heading" class="demo">
     <h2 id="sample-heading">机构与合作分析 <small>固定样例</small></h2>
     <p>以下机构与学者均为虚构，不计入上方全库统计。成果 A 由松林大学的甲、乙与星河研究院的丙共同完成。</p>

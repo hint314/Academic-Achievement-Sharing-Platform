@@ -1,0 +1,20 @@
+CREATE TABLE catalog_identity (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  contribution_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  original_id BIGINT UNSIGNED NOT NULL,
+  candidate_id BIGINT UNSIGNED NOT NULL,
+  source_record_id BIGINT UNSIGNED NOT NULL,
+  score DECIMAL(5,4) NOT NULL,
+  evidence JSON NOT NULL,
+  state ENUM('PENDING','CONFIRMED','SEPARATE','AUTO') NOT NULL DEFAULT 'PENDING',
+  reviewer_id BIGINT UNSIGNED NULL,
+  reason VARCHAR(500) NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  decided_at DATETIME(6) NULL,
+  KEY ix_identity_queue (state,id),
+  FOREIGN KEY (contribution_id) REFERENCES achievement_scholar(id),
+  FOREIGN KEY (original_id) REFERENCES scholar(id),
+  FOREIGN KEY (candidate_id) REFERENCES scholar(id),
+  FOREIGN KEY (source_record_id) REFERENCES source_record(id),
+  FOREIGN KEY (reviewer_id) REFERENCES account(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

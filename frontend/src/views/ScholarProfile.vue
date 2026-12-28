@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScholarNetwork from '../components/ScholarNetwork.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type PublicScholar } from '../api'
@@ -47,6 +48,7 @@ onMounted(async () => {
     <RouterLink v-if="!person.claimed" :to="'/scholars/' + person.id + '/claim'" class="secondary-button">认领此门户</RouterLink>
     <RouterLink v-else-if="authorized" :to="'/account/portals/' + person.portal_id" class="secondary-button">维护门户</RouterLink>
   </header>
+  <ScholarNetwork :key="person.id" :id="person.id" />
   <div class="category-strip" role="group" aria-label="按成果类型筛选">
     <button :aria-pressed="!kind" @click="selectKind('')"><b>{{ person.items.length }}</b>公开成果</button>
     <button v-for="entry in categories" :key="entry.key" :aria-pressed="kind === entry.key"

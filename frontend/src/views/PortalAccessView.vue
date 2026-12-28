@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PortalRequests from '../components/PortalRequests.vue'
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError, get, write } from '../api'
@@ -57,4 +58,5 @@ watch(() => route.params.id, load, { immediate: true })
     </fieldset></form>
     <RouterLink v-if="value.public" :to="'/scholars/' + value.scholar_id" class="source-link">查看公开门户</RouterLink>
   </section>
+  <PortalRequests v-if="value && auth.session?.account.role === 'SCHOLAR'" :key="value.id" :portal="value.id" />
 </template>

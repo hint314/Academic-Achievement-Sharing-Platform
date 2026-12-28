@@ -29,6 +29,16 @@ def parse_time(value: str) -> datetime:
 AuditTime = Annotated[AwareDatetime, BeforeValidator(parse_time)]
 
 
+def window_conditions(log, start_at, end_at):
+    # 明细与汇总共用 UTC 左闭右开区间。
+    conditions = []
+    if start_at:
+        conditions.append(log.created_at >= start_at.replace(tzinfo=None))
+    if end_at:
+        conditions.append(log.created_at < end_at.replace(tzinfo=None))
+    return conditions
+
+
 @router.get('/api/admin/audit-logs', summary='分页查询审计日志',
             **c.contract(c.Page[c.AuditEntry], 403, 422, access='管理员'))
 def audit_logs(
@@ -44,11 +54,7 @@ def audit_logs(
         raise HTTPException(422, '起始时间必须早于结束时间')
 
     log = tables()['audit_log'].c
-    conditions = []
-    if start_at:
-        conditions.append(log.created_at >= start_at.replace(tzinfo=None))
-    if end_at:
-        conditions.append(log.created_at < end_at.replace(tzinfo=None))
+    conditions = window_conditions(log, start_at, end_at)
     if actor_id is not None:
         conditions.append(log.actor_id == actor_id)
     if result:

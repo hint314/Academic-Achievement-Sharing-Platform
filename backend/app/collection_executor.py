@@ -1,8 +1,10 @@
 """用 MySQL 领取后台任务。网络请求不占事务，每条成果与检查点一起提交。"""
 import argparse
 import logging
+import os
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -18,10 +20,37 @@ RETRY_MINUTES = (1, 2, 4, 8)
 logger = logging.getLogger(__name__)
 
 
-def claim():
-    task = tables()['ingestion_task']
-    with engine().connect() as db:
+@contextmanager
+def schedule_lock(db, window):
+    """只串行化调度认领。窗口记录提交后释放锁，网络请求不占锁。"""
+    if window is None:
+        yield True
+        return
+    with db.begin():
+        name = 'aasp.schedule.' + uuid.uuid5(uuid.NAMESPACE_URL, db.engine.url.database).hex
+        acquired = db.exec_driver_sql('SELECT GET_LOCK(%s, 0)', (name,)).scalar_one()
+    if acquired != 1:
+        yield False
+        return
+    try:
+        yield True
+    finally:
         with db.begin():
+            db.exec_driver_sql('SELECT RELEASE_LOCK(%s)', (name,))
+
+
+def claim(*, window=None):
+    task = tables()['ingestion_task']
+    with engine().connect() as db, schedule_lock(db, window) as acquired:
+        if not acquired:
+            return None
+        with db.begin():
+            if window is not None:
+                # 只查在线任务。已完成或暂停的任务仍保留该分钟的认领记录。
+                used = select(task.c.id).select_from(task.join(tables()['collection_job'])).where(
+                    task.c.checkpoint['schedule_window'].as_string() >= window).limit(1)
+                if db.scalar(used) is not None:
+                    return None
             heads = service.queue_heads(db, collect.now())
         # 每个候选单独开启事务，先锁定再读取，避免复用扫描队列时的旧快照。
         for task_id in heads:
@@ -31,10 +60,15 @@ def claim():
                 if not row:
                     continue
                 owner = uuid.uuid4().hex
-                db.execute(update(task).where(task.c.id == row.id).values(
+                values = dict(
                     status='RUNNING', lease_owner=owner, lease_expires_at=now + LEASE,
                     heartbeat_at=now, version=row.version + 1, started_at=row.started_at or now,
-                    next_retry_at=None, error_code=None))
+                    next_retry_at=None, error_code=None)
+                if window is not None:
+                    if now.isoformat(timespec='minutes') != window:
+                        return None
+                    values['checkpoint'] = dict(row.checkpoint, schedule_window=window)
+                db.execute(update(task).where(task.c.id == row.id).values(**values))
                 return row.id, owner
     return None
 
@@ -65,7 +99,7 @@ def failure(exc):
         return ('RATE_LIMITED', False) if code == 429 else ('SOURCE_HTTP_ERROR', code >= 500)
     if isinstance(exc, RuntimeError):
         message = str(exc).lower()
-        # 旧适配器没有透传 Retry-After，任务仍需管理员核对额度后手动重试。
+        # 兼容只报告限流文本的旧来源。
         if 'rate limit' in message:
             return 'RATE_LIMITED', False
         if 'interactive verification' in message:
@@ -188,27 +222,56 @@ def step(task_id, owner):
             return import_one(db, row, records)
         if not service.reserve_request(db, row, collect.now()):
             return False
+    # 预约提交后管理员可能已暂停、停止或重新分配任务。派发前重新读取最新租约。
+    with engine().begin() as db:
+        row = owned(db, task_id, owner)
+        if not row:
+            return False
     records, last = fetch_page(row.source_key, row.parameters, row.checkpoint['offset'])
     return save_page(task_id, owner, records, last)
 
 
-def run_once():
-    lease = claim()
+def run_once(*, window=None):
+    lease = claim(window=window)
     if not lease:
         return False
+    if window is not None:
+        logger.info('调度窗口 %sZ 任务 %s 已认领 RUNNING', window, lease[0])
     try:
         while step(*lease):
             pass
     except Exception as exc:
         record_failure(*lease, exc)
+    if window is not None:
+        with engine().connect() as db:
+            row = service.find(db, lease[0])
+            logger.info('调度窗口 %sZ 任务 %s 状态 %s offset=%s index=%s', window, row.id,
+                        row.status, row.checkpoint['offset'], row.checkpoint['index'])
     return True
+
+
+def schedule_once():
+    """显式启用后，每个 UTC 自然分钟至多自动认领一次，不创建轮询线程。"""
+    if os.environ.get('AASP_SCHEDULER_ENABLED') != '1':
+        logger.info('自动调度未启用')
+        return False
+    return run_once(window=collect.now().isoformat(timespec='minutes'))
 
 
 def main():
     parser = argparse.ArgumentParser(description='独立运行 AASP 采集任务执行器')
-    parser.add_argument('--init-source', choices=collect.SOURCES, help='仅登记经确认的来源，不执行采集')
-    parser.add_argument('--once', action='store_true', help='至多执行一个就绪任务后退出')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--init-source', choices=collect.SOURCES, help='仅登记经确认的来源，不执行采集')
+    mode.add_argument('--once', action='store_true', help='至多执行一个就绪任务后退出')
+    mode.add_argument('--schedule-once', action='store_true',
+                      help='单次调度，需设置 AASP_SCHEDULER_ENABLED=1，每 UTC 分钟最多认领一次')
     args = parser.parse_args()
+    if args.schedule_once:
+        # 仅打开执行器日志，避免 HTTP 客户端打印包含查询参数的来源地址。
+        logging.basicConfig(format='%(message)s')
+        logger.setLevel(logging.INFO)
+        print('本轮已认领任务' if schedule_once() else '本轮未认领任务')
+        return
     if args.init_source:
         with engine().begin() as db:
             _, source_id = collect.ensure_context(db, tables(), args.init_source)

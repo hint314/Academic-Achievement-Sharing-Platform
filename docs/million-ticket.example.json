@@ -1,0 +1,27 @@
+{
+  "rds": {
+    "instance": null,
+    "at": null,
+    "total_gb": null,
+    "free_gb": null,
+    "auto_extend": null,
+    "server_uuid": null,
+    "schema": null
+  },
+  "owner11": false,
+  "exclusive_window": false,
+  "window_start": null,
+  "window_end": null,
+  "backup_restorable": false,
+  "obs_ready": false,
+  "manifest_checked": false,
+  "monitoring_ok": false,
+  "baseline_saved": false,
+  "before": 500000,
+  "target": 50000,
+  "verified": 0,
+  "year": null,
+  "run": null,
+  "part": null,
+  "sha256": null
+}

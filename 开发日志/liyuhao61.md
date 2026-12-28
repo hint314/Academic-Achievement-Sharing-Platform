@@ -23,3 +23,15 @@
 - **本地验证**　MySQL 8.0.46 隔离库，在 `backend` 运行 `../.venv/Scripts/python.exe -X utf8 -m pytest tests -q`，145 项及 10 个子测试全部通过，含 27 项采集任务测试。另用五个独立进程和固定样本模拟重启，第一条提交后退出，第 90 秒从缓存页接管，两条来源记录及修订各出现一次。第二个任务到第 120 秒才开始，符合本场景配置。
 - **跨端验证**　在仓库根目录运行 `.venv/Scripts/python.exe -X utf8 backend/contract.py`，31 条路径、34 个操作一致。`npm.cmd --prefix frontend run build` 通过。设置 `$env:VITE_COLLECTION_TASKS='true'` 后运行 `.venv/Scripts/python.exe -X utf8 scripts/test-browser.py`，Edge 39 项通过，含管理员通过本地正式接口创建和停止任务。
 - **后续与交接**　10 号沿用 `docs/examples/task.json` 核对状态，翻页等待期间保持 RUNNING。未访问外部来源，云端复测交 11 号。回退时先停执行器，核对未完成任务和来源等待期，再恢复基线代码，保留检查点与历史记录。
+
+## 2026-12-26 14:54 ｜ 三阶段 P04 ｜ 多分片补量与批次对账
+
+- **需求依据**　FR-01～15。单片筛选后不足时，按剩余额度读下一片，保证续跑和重放不会重复计数或追加存证。
+- **四天协作**　三阶段 4 号，分工基线 `5651b2b`，开发前快进到 `main@47be7c6`。按 3 号的下载报告格式生成两片各 300 条、重叠 100 条的模拟数据，供 5 号核对去重与筛除规则。云端复测交 11 号。
+- **任务与分支**　`feat/p04-phase3-import`。未查到对应的三阶段 Issue，本次仅在本地提交。
+- **本次修改**　独立脚本按清单校验并调度单片导入，记录运行号、剩余额度、各片提交位置和去重原因。分片耗尽时提交尾批，整组按累计新增量判断是否完成。复跑前核对原文件、检查点、存证和公开状态。
+- **涉及文件**　`scripts/import_snapshots.py` 编排与对账，`scripts/cloud_collect.py` 处理尾批和存证，`scripts/verify_cloud.py` 区分扫描位置与末条存证位置。`backend/tests/test_import_snapshots.py` 新增 9 项测试，`AGENTS.md` 补充回归入口。详见[对账表与复现命令](../docs/p04-phase3-import.md)。
+- **影响范围**　保留原单片命令不足额时报错的行为。沿用任务表和既有公开规则，无数据库迁移、接口、权限或前端变更。
+- **模拟自测**　新增 50 条后中断，续跑到 500 条。在次片存证成功后触发数据库主键冲突，回滚时已提交 300 条，内存中有 1 个尚未引用的对象。重试复用该对象。每批上限 128 时，续跑和重放后唯一 DOI、来源 ID、存证行、公开成果均为 500，存证对象均为 5 个。另用命令行及独立 SQL 核对最终数量。
+- **验证结果**　在 `backend` 运行 `../.venv/Scripts/python.exe -X utf8 -m pytest tests -q -ra --tb=short`，MySQL 8.0.46 隔离库下 226 项及 10 个子测试通过，仅有 1 条 Starlette 弃用警告。单独运行 `tests/test_cloud_collect.py tests/test_import_snapshots.py tests/test_fetch_snapshots.py tests/p05_bulk_acceptance.py::test_quality_findings_and_bulk_exclusions` 共 48 项通过。根目录运行 `.venv/Scripts/python.exe -X utf8 backend/contract.py`，45 条路径、50 个操作一致。
+- **后续与交接**　按分工使用内存对象存储，未连接真实 OBS。进程退出会释放内存对象，跨进程续跑需保留原存储。回退时停止多片入口，保留检查点和存证，核实剩余额度后再用原单片流程。
