@@ -37,20 +37,8 @@ jobs:
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: qa-${{ github.run_id }}-${{ github.run_attempt }}
-          MYSQL_ROOT_HOST: '%'
-        ports:
-          - 127.0.0.1:34287:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1"
-          --health-interval=5s --health-timeout=5s --health-retries=30
     env:
       DATABASE_URL: mysql+pymysql://root@127.0.0.1:34287/aasp_sandbox
-      AASP_LOCAL_ROOT_PASSWORD: qa-${{ github.run_id }}-${{ github.run_attempt }}
       AASP_BROWSER: chromium
       VITE_COLLECTION_TASKS: 'true'
     steps:
@@ -68,6 +56,20 @@ jobs:
           mkdir -p runtime/reports
           python -m pip install -r backend/requirements.txt coverage==7.18.0
           PYTHONPATH=backend python -m pytest scripts -q --junitxml=runtime/reports/scripts.xml
+      - name: 启动仅监听回环地址的临时 MySQL
+        run: |
+          # 审计测试需要 MySQL 识别真实回环来源，桥接网络会改变客户端地址。
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$MYSQL_ROOT_PASSWORD"
+          echo "AASP_LOCAL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d --rm --name aasp-qa --network host -e MYSQL_ROOT_PASSWORD \
+            -e MYSQL_ROOT_HOST=127.0.0.1 mysql:8.0 --bind-address=127.0.0.1 \
+            --mysqlx=OFF --port=34287 --skip-log-bin --innodb-flush-log-at-trx-commit=2
+          for attempt in {1..60}; do
+            if docker exec aasp-qa mysqladmin ping -h 127.0.0.1 -P 34287 --silent; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: 独立 MySQL 回归与行覆盖率
         working-directory: backend
         run: |

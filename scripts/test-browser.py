@@ -78,7 +78,9 @@ def main():
         for index, (command, directory, url) in enumerate(commands):
             log = (runtime / f'server-{index}.log').open('w', encoding='utf-8')
             logs.append(log)
-            process = subprocess.Popen(command, cwd=directory, env=environment, stdout=log,
+            # Vite 监听标准输入结束时会退出。后台测试交给本脚本统一回收。
+            server_env = dict(environment, CI='true') if index == 1 else environment
+            process = subprocess.Popen(command, cwd=directory, env=server_env, stdout=log,
                                        stderr=subprocess.STDOUT, **options)
             processes.append(process)
             ready(url, process)
