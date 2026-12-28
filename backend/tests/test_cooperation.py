@@ -2,7 +2,7 @@
 from sqlalchemy import select, update
 
 from app import db
-from test_public_chain import ingest, work
+from test_public_chain import ingest, work_fixture
 
 
 def test_sample_visibility(fresh_mysql, client, work):

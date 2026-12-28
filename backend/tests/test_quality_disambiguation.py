@@ -109,6 +109,9 @@ class DisambiguationTests(unittest.TestCase):
     def test_invalid_input_fails_before_creating_output(self):
         base = read_pairs(SAMPLE)[0]
         cases = [
+            (bytes([255]), 'UTF-8 JSON'),
+            (b'{', 'UTF-8 JSON'),
+            (json.dumps({**base, 'expected_duplicate': 1}).encode(), '布尔值'),
             (b'\xef\xbb\xbf' + json.dumps(base).encode(), 'BOM'),
             (json.dumps({**base, 'expected_duplicate': 'yes'}).encode(), '布尔值'),
             (json.dumps({**base, 'pair_id': 'P01'}).encode() + b'\n' +

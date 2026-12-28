@@ -273,7 +273,7 @@ def validate_pair(value, number):
     pair_id = value.get('pair_id')
     if not isinstance(pair_id, str) or not pair_id.strip():
         raise PairInputError(f'第 {number} 行缺少 pair_id')
-    if 'expected_duplicate' in value and type(value['expected_duplicate']) is not bool:
+    if 'expected_duplicate' in value and not isinstance(value['expected_duplicate'], bool):
         raise PairInputError(f'第 {number} 行 expected_duplicate 应为布尔值')
     for side in ('left', 'right'):
         record = value.get(side)
@@ -294,7 +294,7 @@ def read_pairs(path):
     for number, line in enumerate(raw.splitlines(), 1):
         try:
             value = json.loads(line.decode('utf-8'))
-        except (UnicodeDecodeError, ValueError):
+        except ValueError:
             raise PairInputError(f'第 {number} 行不是有效的 UTF-8 JSON') from None
         pair = validate_pair(value, number)
         pair_id = pair['pair_id'].strip()

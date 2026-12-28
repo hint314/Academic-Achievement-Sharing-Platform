@@ -234,7 +234,7 @@ def read_manifest(path):
         raise ValueError('仅支持 OpenAlex、DBLP 单来源论文批次')
     if type(manifest.get('count')) is not int or manifest['count'] < 0:
         raise ValueError('清单 count 应为非负整数')
-    if type(manifest.get('synthetic')) is not bool:
+    if not isinstance(manifest.get('synthetic'), bool):
         raise ValueError('清单 synthetic 应为布尔值')
     try:
         acquired_at = datetime.fromisoformat(manifest['acquired_at'])

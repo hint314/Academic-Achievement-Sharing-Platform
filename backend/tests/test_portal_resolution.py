@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from app import db
 from app.main import app
 from factories import WEB, create_account, login
-from test_claims import approve, owner, portal, submit
-from test_public_chain import ingest, work
+from test_claims import approve, owner_fixture, portal, submit
+from test_public_chain import ingest, work_fixture
 
 
 def accepted(client, admin, person, kind, target=None):

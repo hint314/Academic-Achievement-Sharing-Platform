@@ -1,11 +1,12 @@
 import json
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, insert, select, update
-from app import db
+from app import db, registry
 from app.main import app
 from app.matching import compare, decision
 from app.identity_review import score_identity
@@ -57,7 +58,7 @@ def test_catalog(admin, client):
     assert history[0]['before'] == root and len(history) == 2
     for item in EXAMPLES:
         sid = source(item)
-        call = lambda x: send(admin, sid, root['id'], x)
+        call = partial(send, admin, sid, root['id'])
         assert call(dict(item, url='https://other.example/')).status_code == 422
         received = call(item)
         assert received.status_code == 200, received.text
@@ -88,9 +89,9 @@ def test_review(admin):
     base = dict(title='共享论文', names=['甲'], year=2025, venue='期刊', abstract='研究内容', key=None,
                 orcids={'甲': 'a'}, institutions={'甲': 'a'})
     assert len(compare(base, dict(base, orcids={'甲':'b'}, institutions={'甲':'b'}))[1]) == 2
-    assert compare(base, dict(base, year=2024))[0] == .96
-    assert compare(base, dict(base, abstract=None))[0] == .90
-    assert compare(base, dict(base, year=2021, abstract=None, names=[]))[0] == .55
+    assert compare(base, dict(base, year=2024))[0] == pytest.approx(0.96, abs=1e-12)
+    assert compare(base, dict(base, abstract=None))[0] == pytest.approx(0.90, abs=1e-12)
+    assert compare(base, dict(base, year=2021, abstract=None, names=[]))[0] == pytest.approx(0.55, abs=1e-12)
     assert compare(dict(base, key='X'), dict(base, key='X', title='other title'))[1]
     fid = field(admin, '计算机')['id']
     item = EXAMPLES[2]
@@ -137,6 +138,13 @@ def test_identities(admin, monkeypatch):
     sample = EXAMPLES[1]
     sid = source(sample)
     path = ROOT+'/identities'
+    original_audit = registry.audit
+
+    def unavailable(connection, actor, entity, event, **details):
+        if event == 'IDENTITY_AUTO':
+            raise RuntimeError('模拟自动关联审计失败')
+        original_audit(connection, actor, entity, event, **details)
+
     for i, action_name in enumerate(['SEPARATE', 'CONFIRMED', 'AUTO']):
         entry = dict(sample, title=['几何方法一', '代数方法二', '组合方法三'][i], number='P'+str(i),
                      external_id='P'+str(i), contributors=[person, dict(name='合作人乙')])
@@ -152,14 +160,6 @@ def test_identities(admin, monkeypatch):
                     log.c.entity_id == int(automatic['id']), log.c.action == 'IDENTITY_AUTO')).all()
             assert len(events) == 1 and events[0].actor_id
             assert person['orcid'] not in str(events[0].details)
-
-            from app import registry
-            original_audit = registry.audit
-
-            def unavailable(conn, actor, entity, action, **details):
-                if action == 'IDENTITY_AUTO':
-                    raise RuntimeError('模拟自动关联审计失败')
-                original_audit(conn, actor, entity, action, **details)
 
             monkeypatch.setattr(registry, 'audit', unavailable)
             failed = dict(entry, title='回滚验证项目', external_id='R4', number='R4')

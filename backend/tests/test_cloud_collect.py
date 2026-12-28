@@ -113,13 +113,13 @@ def test_second_batch_rollback_and_replay(fresh_mysql, monkeypatch):
             invoke(client, stream, run, 4, 4)
         assert error.value.orig.args[0] == 1062
 
-    tables = ('source_record', 'source_record_revision', 'achievement', 'achievement_source',
+    affected_tables = ('source_record', 'source_record_revision', 'achievement', 'achievement_source',
               'achievement_revision', 'achievement_scholar', 'contribution_institution',
               'etl_record_result', 'outbox_event', 'audit_log')
     with engine().connect() as db:
         status, point = db.exec_driver_sql('SELECT status,checkpoint FROM ingestion_task').one()
         assert status == 'FAILED' and json.loads(point) == first
-        for table in tables:
+        for table in affected_tables:
             assert db.exec_driver_sql('SELECT COUNT(*) FROM ' + table).scalar_one() == 2, table
         assert db.exec_driver_sql('SELECT COUNT(*) FROM scholar').scalar_one() == 1
 
@@ -131,7 +131,7 @@ def test_second_batch_rollback_and_replay(fresh_mysql, monkeypatch):
     assert invoke(client, [], run, 4, 4) == done
     assert client.data == objects and len(objects) == 2
     with engine().connect() as db:
-        for table in tables:
+        for table in affected_tables:
             assert db.exec_driver_sql('SELECT COUNT(*) FROM ' + table).scalar_one() == 4, table
         assert db.exec_driver_sql('SELECT COUNT(*) FROM scholar').scalar_one() == 2
         refs, point = report(db, run, 4)

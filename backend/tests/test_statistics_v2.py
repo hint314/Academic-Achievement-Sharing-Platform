@@ -4,7 +4,7 @@ from time import perf_counter
 from sqlalchemy import event, func, select, update
 
 from app import db
-from test_public_chain import ingest, work
+from test_public_chain import ingest, work_fixture
 
 
 def test_snapshot_reuse_and_invalidation(fresh_mysql, client, work):

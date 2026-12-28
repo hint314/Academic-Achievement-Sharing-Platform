@@ -25,8 +25,8 @@ def portal():
     return {'scholar_id': str(scholar_id), 'portal_id': str(portal_id)}
 
 
-@pytest.fixture
-def owner(client):
+@pytest.fixture(name='owner')
+def owner_fixture(client):
     account = create_account()
     client.headers.update(csrf(login(client, account)))
     return client, account
@@ -199,10 +199,10 @@ def test_approval_rolls_back_role_authorization_and_command_if_audit_fails(owner
     client, _ = owner
     claim = act(admin_client, submit(client), 'verify').json()
     original = claims.audit
-    def fail(db, actor_id, entity_id, action, **kwargs):
+    def fail(conn, actor_id, entity_id, action, **kwargs):
         if action == 'CLAIM_APPROVE':
             raise RuntimeError('Simulated claim audit failure')
-        return original(db, actor_id, entity_id, action, **kwargs)
+        return original(conn, actor_id, entity_id, action, **kwargs)
     monkeypatch.setattr(claims, 'audit', fail)
     with pytest.raises(RuntimeError, match='Simulated claim audit failure'):
         act(admin_client, claim, 'approve')

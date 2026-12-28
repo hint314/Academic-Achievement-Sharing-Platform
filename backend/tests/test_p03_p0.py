@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import DBAPIError
 
 from app import db, matching
-from test_public_chain import ingest, work
+from test_public_chain import ingest, work_fixture
 
 
 def test_ranking(fresh_mysql, work, client):

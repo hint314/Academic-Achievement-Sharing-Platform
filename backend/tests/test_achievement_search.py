@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import delete, event, select, update
 
 from app import db
-from test_public_chain import ingest, work
+from test_public_chain import ingest, work_fixture
 
 pytestmark = pytest.mark.usefixtures('isolated_mysql_module')
 

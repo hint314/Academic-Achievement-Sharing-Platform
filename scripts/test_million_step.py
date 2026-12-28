@@ -38,6 +38,22 @@ class TestStep(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.plan(self.d, self.now)
 
+    def test_auto_extension_requires_boolean(self):
+        for bad in (0, 1, 'false', None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(m.PreflightError, '自动扩容'):
+                m.plan(dict(self.d, rds=dict(self.d['rds'], auto_extend=bad)), self.now)
+
+    def test_preflight_errors_hide_untrusted_details(self):
+        ticket = self.path / 'ticket.json'
+        ticket.write_text('{}')
+        for error, visible in [(m.PreflightError('容量不足'), True), (ValueError('内部详情'), False)]:
+            output = io.StringIO()
+            with patch.object(m.sys, 'argv', ['test', str(ticket)]), redirect_stderr(output), \
+                    patch.object(m, 'plan', side_effect=error):
+                self.assertEqual(m.main(), 2)
+            self.assertIn('BLOCKED', output.getvalue())
+            self.assertEqual(str(error) in output.getvalue(), visible)
+
     def test_window(self):
         for hours in [-2, 3]:
             with self.assertRaises(ValueError):
