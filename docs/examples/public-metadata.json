@@ -1,0 +1,45 @@
+[
+  {
+    "kind": "paper",
+    "title": "Attention Is All You Need",
+    "external_id": "1706.03762",
+    "year": 2017,
+    "venue": "arXiv",
+    "url": "https://arxiv.org/abs/1706.03762",
+    "contributors": [
+      {
+        "name": "Ashish Vaswani"
+      },
+      {
+        "name": "Noam Shazeer"
+      },
+      {
+        "name": "Niki Parmar"
+      },
+      {
+        "name": "Jakob Uszkoreit"
+      },
+      {
+        "name": "Llion Jones"
+      },
+      {
+        "name": "Aidan N. Gomez"
+      },
+      {
+        "name": "Lukasz Kaiser"
+      },
+      {
+        "name": "Illia Polosukhin"
+      }
+    ]
+  },
+  {
+    "kind": "project",
+    "title": "The Human Brain Project",
+    "external_id": "604102",
+    "number": "604102",
+    "year": 2013,
+    "venue": "European Commission",
+    "url": "https://cordis.europa.eu/project/id/604102"
+  }
+]

@@ -393,3 +393,23 @@ def test_identical_approval_replays_once_and_audit_failure_rolls_back(
             )) == 0
         monkeypatch.setattr(reviews, 'audit', original_audit)
         assert action(primary, rollback_id, key='review-rollback-001').status_code == 200
+
+def test_undo_last_source_requires_matching_revision(tmp_path, review_admin):
+    doi, _, candidate = create_duplicate(tmp_path)
+    rid = int(candidate['etl_result_id'])
+    with logged_client(app, review_admin) as admin:
+        assert action(admin, rid).status_code == 200
+        t = db.tables()
+        with db.engine().connect() as conn:
+            key = conn.scalar(select(t['achievement'].c.id).where(t['achievement'].c.canonical_key == doi))
+        path = f'/api/admin/catalog/works/{key}/undo-source'
+        body = dict(version=2, review_id=rid, reason='复核时发现归属存疑')
+        assert admin.post(path, json=dict(body, version=1)).status_code == 409
+        assert admin.post(path, json=dict(body, review_id=rid+10000)).status_code == 409
+        response = admin.post(path, json=body)
+        assert response.status_code == 200, response.text
+        assert admin.post(path, json=body).status_code == 409
+        assert len(admin.get(f'/api/achievements/{key}').json()['sources']) == 1
+        assert admin.get(f'/api/admin/reviews/{rid}').json()['status'] == 'REVIEW_REQUIRED'
+        assert action(admin, rid, version='3').status_code == 200
+        assert len(admin.get(f'/api/achievements/{key}').json()['sources']) == 2

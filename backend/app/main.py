@@ -1,5 +1,7 @@
 """Public read API and authenticated account/permission endpoints."""
 import re
+from uuid import uuid4
+import logging
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
@@ -37,10 +39,20 @@ async def validation_error(request, error):
 
 
 async def private_response_headers(request, call_next):
-    response = await call_next(request)
+    trace = uuid4().hex
+    try:
+        response = await call_next(request)
+    except Exception:
+        request.app.state.server_errors = getattr(request.app.state, 'server_errors', 0) + 1
+        logging.getLogger(__name__).error('请求异常 trace_id=%s', trace)
+        raise
+    if response.status_code >= 500:
+        logging.getLogger(__name__).error('接口错误 status=%s trace_id=%s', response.status_code, trace)
+        request.app.state.server_errors = getattr(request.app.state, 'server_errors', 0) + 1
     if request.url.path.startswith(('/api/auth/', '/api/me/', '/api/admin/')):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Trace-Id'] = trace
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
@@ -93,7 +105,7 @@ def achievements(
         None, description='1900 年至服务端当前年份的下一年（含）',
     ),
     open_access: c.AccessStatus | None = None,
-    sort: Literal['newest', 'oldest'] = 'newest',
+    sort: Literal['newest', 'oldest', 'relevance'] = 'newest',
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(20, ge=1, le=100),
     db=Depends(connection),
@@ -113,7 +125,17 @@ def achievements(
         field_ids=field_id, year=year, open_access=open_access, sort=sort, page=page, page_size=page_size,
         institution=institution, source=source, secondary_filter=secondary_filter,
     )
-    return {'items': [summary(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
+    items = []
+    for row in rows:
+        item = summary(row)
+        if q.strip() and row.abstract_text:
+            offset = row.abstract_text.lower().find(q.strip().lower())
+            if offset >= 0:
+                start = max(0, offset - 55)
+                end = offset + len(q.strip()) + 80
+                item['excerpt'] = ('…' if start else '') + row.abstract_text[start:end] + ('…' if end < len(row.abstract_text) else '')
+        items.append(item)
+    return {'items': items, 'total': total, 'page': page, 'page_size': page_size}
 
 
 @public_router.get('/api/achievements/{achievement_id}', summary='查看成果与来源',
@@ -185,6 +207,7 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
         CORSMiddleware,
         allow_origins=allowed_origins(),
         allow_credentials=True,
+        expose_headers=['X-Trace-Id'],
         allow_methods=['GET', 'POST', 'PATCH'],
         allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
     )

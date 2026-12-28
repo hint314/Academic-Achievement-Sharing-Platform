@@ -30,3 +30,10 @@ export function searchQuery(query: LocationQuery) {
 export function detailLink(item: Achievement, query: LocationQuery) {
   return { name: 'detail', params: { id: item.id }, query: searchQuery(query) }
 }
+
+export function fragments(text: string, query: LocationQuery) {
+  const q = typeof query.q === 'string' ? query.q.trim() : ''
+  if (!q || q.length > 200) return [text]
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return text.split(new RegExp('(' + escaped + ')', 'gi'))
+}

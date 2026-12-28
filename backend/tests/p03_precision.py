@@ -51,7 +51,8 @@ def test_title_precision(fresh_mysql, client, monkeypatch):
     expected = json.loads(Path(__file__).with_name('p03_results.json').read_text(encoding='utf8'))
     assert labels['queries'].keys() == expected.keys()
     assert len(ids) == 500
-    hits = 0
+    hits = ranked_hits = 0
+    ranked = {}
     assert len(labels['queries']) == 20
     for term, relevant in labels['queries'].items():
         result = client.get('/api/achievements', params=dict(q=term, page_size=10, sort='newest'))
@@ -61,6 +62,14 @@ def test_title_precision(fresh_mysql, client, monkeypatch):
         assert found == expected[term], f'{term} 排序变化，请重新标注本次结果'
         correct = len(set(found).intersection(relevant))
         hits += correct
+        response = client.get('/api/achievements', params=dict(q=term, page_size=10, sort='relevance'))
+        assert response.status_code == 200 and response.json()['total'] == result.json()['total']
+        ranked[term] = [ids[row['id']] for row in response.json()['items']]
+        assert len(ranked[term]) == len(set(ranked[term])) == len(found)
+        ranked_hits += len(set(ranked[term]).intersection(relevant))
         print(term, correct, *found)
     print('Precision@10', hits / 200)
-    assert hits >= 160
+    print('相关性排序词项 Precision@10', ranked_hits / 200)
+    print('需要新增人工判断', sum(len(set(ranked[q])-set(expected[q])) for q in ranked))
+    assert ranked == json.loads(Path(__file__).with_name('p03_ranked.json').read_text(encoding='utf8'))
+    assert hits >= 160 and ranked_hits >= 160

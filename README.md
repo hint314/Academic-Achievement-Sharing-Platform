@@ -151,7 +151,7 @@ Pop-Location
 
 ## 验证
 
-[GitHub Actions](.github/workflows/verify.yml) 在面向 `main` 的 PR 及主线推送时检查接口契约和前端构建。数据库测试和浏览器联调需要在本机另跑。
+[GitHub Actions](.github/workflows/verify.yml) 在面向 `main` 的 PR 和主线推送时检查接口契约、前端构建、离线脚本、临时 MySQL 后端回归、Chromium 页面及审核写入。后端 app 行覆盖率门槛为 80%。在对应运行的 Artifacts 下载前端制品、JUnit 和覆盖率报告，保留 14 天。工作流不执行采集或部署。
 
 **契约与前端构建**　安装依赖后即可运行，无需启动 MySQL。
 
@@ -176,7 +176,7 @@ $env:VITE_COLLECTION_TASKS = 'true'
 - **接口变更**　同步请求、响应、权限、调用方和测试。评审后执行 `.\.venv\Scripts\python.exe backend/contract.py --write`，检查 `git diff -- docs/openapi.json` 后重新校验。快照由脚本生成。
 - **仅测复核与集成**　在 `backend` 目录运行 `..\.venv\Scripts\python.exe -m pytest tests/test_reviews.py tests/test_integration.py -q`。
 - **浏览器**　完整流程使用 Edge，输出位于 `runtime/browser-qa`。直接执行 `npm.cmd --prefix frontend run test:e2e` 时，未提供隔离账号的用例可能跳过。
-- **历史结果**　[第一阶段验收](docs/p11-acceptance.md) · [二阶段集成](docs/implementation.md#二阶段集成) · [工程实践](docs/p03-acceptance.md) · [三项 P0 与人工盲标](docs/p03-p0.md)。500 篇样本的人工 Precision@10 为 **0.980**，仅对应记录中的查询集和排序版本。
+- **历史结果**　[第一阶段验收](docs/p11-acceptance.md) · [二阶段集成](docs/implementation.md#二阶段集成) · [工程实践](docs/p03-acceptance.md) · [三项 P0 与人工盲标](docs/p03-p0.md)。[期末复验](docs/final-acceptance.md)使用固定 500 篇、20 条查询，两种排序分别复算的人工 Precision@10 均为 **0.980**。
 
 </details>
 

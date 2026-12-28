@@ -4,7 +4,7 @@ import ScholarFinder from '../components/ScholarFinder.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type Achievement, type Statistics } from '../api'
-import { accessNames, detailLink, updated } from '../research'
+import { accessNames, detailLink, fragments, updated } from '../research'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,13 +34,18 @@ async function loadFields() {
 
 onMounted(loadFields)
 
+function submitSearch() {
+  if (q.value.trim() && !route.query.q && !route.query.sort && sort.value === 'newest') sort.value = 'relevance'
+  search()
+}
+
 function search() {
   const query = {
     institution: institution.value.trim() || undefined, source: source.value.trim() || undefined,
     q: q.value.trim() || undefined, achievement_type: kind.value || undefined,
     field_id: field.value.length ? field.value : undefined,
     year: year.value || undefined, open_access: access.value || undefined,
-    sort: sort.value === 'oldest' ? sort.value : undefined,
+    sort: sort.value !== 'newest' ? sort.value : undefined,
   }
   const to = { name: 'search', query }
   if (router.resolve(to).fullPath === route.fullPath) retry.value++
@@ -74,7 +79,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   field.value = [...new Set((Array.isArray(ids) ? ids : [ids]).filter((id): id is string => !!id))]
   access.value = Object.hasOwn(accessNames, param('open_access')) ? param('open_access') : ''
   year.value = param('year')
-  sort.value = param('sort') === 'oldest' ? 'oldest' : 'newest'
+  sort.value = ['oldest', 'relevance'].includes(param('sort')) ? param('sort') : 'newest'
   const number = Number(param('page'))
   page.value = Number.isInteger(number) && number > 0 && number <= 10000 ? number : 1
   busy.value = true
@@ -101,7 +106,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 
 <template>
   <div class="research discovery">
-    <form @submit.prevent="search()">
+    <form @submit.prevent="submitSearch()">
       <section class="fresco discovery-banner">
         <div class="kicker">学术成果分享平台</div>
         <h1>成果发现</h1>
@@ -125,6 +130,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
           <option v-for="(name,key) in accessNames" :key="key" :value="key">{{ name }}</option>
         </select>
         <select v-model="sort" aria-label="排序" @change="search()">
+          <option value="relevance">最相关（有关键词时）</option>
           <option value="newest">年份从新到旧</option><option value="oldest">年份从旧到新</option>
         </select>
         <button type="button" @click="clearFilters">清空筛选</button>
@@ -155,6 +161,11 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
               <span v-if="item.synthetic">模拟数据</span>
             </div>
             <h2><RouterLink :to="detailLink(item, route.query)">{{ item.title }}</RouterLink></h2>
+            <p v-if="item.excerpt" class="excerpt">
+              <template v-for="(part, i) in fragments(item.excerpt, route.query)" :key="i">
+                <mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template>
+              </template>
+            </p>
             <div class="card-bottom">
               <span>更新于 {{ updated(item.updated_at) }}</span>
               <RouterLink :to="detailLink(item, route.query)" class="arrow">查看详情 <span aria-hidden="true">→</span></RouterLink>

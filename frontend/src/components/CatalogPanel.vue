@@ -10,7 +10,35 @@ interface Result { external_id: string; status: keyof typeof labels; achievement
 const labels = { published: '已发布', review_required: '待复核', linked: '已关联来源', unchanged: '无变化' }
 const path = '/admin/catalog/'
 const items = ref<Category[]>([]), history = ref<Change[]>([]), selected = ref<Category>()
-const sources = ref<{ id: string; name: string; url: string }[]>([])
+const sources = ref<{ id: string; name: string; url: string; mapping?: Record<string,string> }[]>([])
+interface Manual {
+  id?: number; version?: string; name: string; url: string; license_note: string
+  enabled: boolean; license_status: string; interval_minutes: number; rate_limit: number
+  mapping: Record<string,string>
+}
+function blank(): Manual {
+  return { name: '', url: '', license_note: '', enabled: false, license_status: 'PENDING',
+    interval_minutes: 60, rate_limit: 1, mapping: {} }
+}
+const manual = ref<Manual[]>([]), draft = ref(blank()), mapping = ref('{}')
+const metrics = ref<{ finished: number; failed: number; failure_rate: number | null; stale_tasks: number
+  pending_claims: number; pending_reviews: number; oldest_dirty_work_seconds: number | null; dirty_records: number | null; server_errors: number }>()
+function editSource(item: Manual) {
+  draft.value = { ...item }
+  mapping.value = JSON.stringify(item.mapping)
+}
+async function refreshAdmin() {
+  manual.value = await get(path + 'manual-sources')
+  metrics.value = await get(path + 'operations')
+}
+async function saveSource() {
+  const saved = await post<{ id: string }>('manual-sources', { ...draft.value, mapping: JSON.parse(mapping.value) })
+  editSource(blank())
+  message.value = '来源已保存，编号 ' + saved.id
+  sources.value = await get(path + 'sources')
+  if (!sources.value.some(item => item.id === source.value)) source.value = ''
+  await refreshAdmin()
+}
 const q = ref(''), parent = ref(''), code = ref(''), name = ref(''), aliases = ref('')
 const workId = ref(''), work = ref<Work>(), secondary = ref('')
 const source = ref(''), payload = ref(''), results = ref<Result[]>([])
@@ -61,7 +89,24 @@ async function save() {
   await list()
   history.value = await get(path + 'fields/' + item.id + '/history')
 }
+const reviewId = ref(''), undoReason = ref(''), confirmed = ref(false)
+const snapshots = ref<{ id: string; definition: string; taxonomy_versions: string[]
+  result: { total: number; generated_at: string; by_field: { key: string; label: string; count: number }[] } }[]>()
+async function readSnapshots(before?: string) {
+  snapshots.value = await get(path + 'statistics-history' + (before ? '?before=' + before : ''))
+}
+async function undoSource() {
+  if (!work.value || !confirmed.value) return
+  confirmed.value = false
+  await post('works/' + workId.value + '/undo-source', {
+    review_id: reviewId.value, version: work.value.version, reason: undoReason.value,
+  })
+  work.value = undefined
+  message.value = '来源已退回复核，请刷新队列'
+}
 async function readWork() {
+  reviewId.value = undoReason.value = ''
+  confirmed.value = false
   work.value = await get<Work>(path + 'works/' + workId.value)
   secondary.value = work.value.field_ids.join('、')
 }
@@ -74,8 +119,15 @@ async function saveLinks() {
 }
 async function importRecords() {
   results.value = []
-  const records = JSON.parse(payload.value)
-  if (!Array.isArray(records)) throw new Error('请粘贴 JSON 数组')
+  const raw = JSON.parse(payload.value)
+  if (!Array.isArray(raw)) throw new Error('请粘贴 JSON 数组')
+  const rules = sources.value.find(item => item.id === source.value)?.mapping ?? {}
+  const records = raw.map(row => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('每条记录必须是对象')
+    const entries = Object.entries(row).map(([key, value]) => [Object.hasOwn(rules, key) ? rules[key] : key, value])
+    if (new Set(entries.map(pair => pair[0])).size !== entries.length) throw new Error('映射后字段重复，请核对输入')
+    return Object.fromEntries(entries)
+  })
   results.value = await post<Result[]>('import', { source_id: source.value, field_id: selected.value?.id, records })
   message.value = '已处理 ' + results.value.length + ' 条记录'
 }
@@ -97,10 +149,13 @@ async function decide(id: string, action: 'CONFIRMED' | 'SEPARATE') {
   message.value = '已记录署名决定'
   await loadQueue(identities.value.length === 1 && page.value > 1 ? page.value - 1 : page.value)
 }
+const initialized = ref(false)
 function openCatalog(event: Event) {
   if ((event.target as HTMLDetailsElement).open) void run(async () => {
+    initialized.value = false
     await list()
     sources.value = await get(path + 'sources')
+    initialized.value = true
   })
 }
 </script>
@@ -152,6 +207,13 @@ function openCatalog(event: Event) {
         <label>辅助领域编号<input v-model.trim="secondary" placeholder="用顿号分隔，留空清除"></label>
         <button>保存辅助领域</button>
       </form>
+      <form v-if="work" @submit.prevent="run(undoSource)">
+        <p class="wide">仅可撤销《{{ work.title }}》最近一次重复来源关联，保留原始记录并退回复核。</p>
+        <label>关联复核编号<input v-model.trim="reviewId" required pattern="[1-9][0-9]*" @input="confirmed = false"></label>
+        <label>撤销关联依据<input v-model.trim="undoReason" minlength="4" maxlength="500" required @input="confirmed = false"></label>
+        <label>已核对来源及版本 {{ work.version }}<input type="checkbox" v-model="confirmed" required></label>
+        <button :disabled="!confirmed">撤销最近关联</button>
+      </form>
       <details @toggle="($event.target as HTMLDetailsElement).open && run(() => loadQueue())">
         <summary>学者消歧与历史决定</summary>
         <label>署名状态<select v-model="state" @change="run(() => loadQueue())">
@@ -180,6 +242,48 @@ function openCatalog(event: Event) {
         <button @click="run(() => loadQueue(page))">刷新署名记录</button>
         <button :disabled="identities.length < 20" @click="run(() => loadQueue(page + 1))">下一页</button>
       </details>
+      <details v-if="initialized" @toggle="($event.target as HTMLDetailsElement).open && run(refreshAdmin)">
+        <summary>手工来源与运行监控</summary>
+        <button type="button" @click="run(refreshAdmin)">刷新运行指标</button>
+        <p v-if="metrics">
+          累计终态任务 {{ metrics.finished }}，失败 {{ metrics.failed }}，失败率
+          {{ metrics.failure_rate === null ? '暂无数据' : (100 * metrics.failure_rate).toFixed(1) + '%' }}。
+          超过五分钟无心跳 {{ metrics.stale_tasks }}，待认领审核 {{ metrics.pending_claims }}，
+          待复核 {{ metrics.pending_reviews }}，待更新索引 {{ metrics.dirty_records ?? '未启用' }}，
+          当前进程服务端错误 {{ metrics.server_errors }} 次。
+          <span v-if="metrics.oldest_dirty_work_seconds != null">待更新成果距最早修改已有 {{ metrics.oldest_dirty_work_seconds }} 秒（非实际排队时长）。</span>
+        </p>
+        <p>仅登记公开元数据。频率与限速用于记录来源要求，保存不会启动采集。停用阻止新导入，撤销许可会影响已有成果的公开范围。</p>
+        <button type="button" @click="editSource(blank())">新增手工来源</button>
+        <ul><li v-for="item in manual" :key="item.id">
+          <button type="button" @click="editSource(item)">编辑 {{ item.name }}</button>
+          {{ item.enabled ? '启用' : '停用' }} · {{ item.license_status }}
+        </li></ul>
+        <form @submit.prevent="run(saveSource)">
+          <label>来源名称<input v-model.trim="draft.name" required maxlength="100"></label>
+          <label>HTTPS 入口<input v-model.trim="draft.url" type="url" :readonly="!!draft.id" required></label>
+          <label>许可依据<input v-model.trim="draft.license_note" required minlength="5" maxlength="500"></label>
+          <label>许可状态<select v-model="draft.license_status">
+            <option value="PENDING">待核准</option><option value="APPROVED">已核准</option><option value="DENIED">已撤销</option>
+          </select></label>
+          <label>间隔（分钟）<input v-model.number="draft.interval_minutes" type="number" min="1" max="525600" required></label>
+          <label>每分钟上限<input v-model.number="draft.rate_limit" type="number" min="1" max="1000" required></label>
+          <label>启用登记<input type="checkbox" v-model="draft.enabled"></label>
+          <label class="wide">字段映射 JSON（例如 {"标题":"title"}）<textarea v-model="mapping" required /></label>
+          <button class="primary">保存手工来源</button>
+        </form>
+      </details>
+      <details>
+        <summary>历史统计与分类版本</summary>
+        <button @click="run(() => readSnapshots())">读取历史统计</button>
+        <p v-if="snapshots && !snapshots.length">暂无有效历史快照</p>
+        <details v-for="record in snapshots" :key="record.id">
+          <summary>#{{ record.id }} · {{ record.result.generated_at }} · {{ record.result.total }} 项</summary>
+          <p>存档时的统计口径 {{ record.definition }} · 分类版本 {{ record.taxonomy_versions.join('、') }}</p>
+          <ul><li v-for="f in record.result.by_field" :key="f.key">{{ f.label }} · {{ f.count }} 项</li></ul>
+        </details>
+        <button v-if="snapshots?.length === 10" @click="run(() => readSnapshots(snapshots?.[9]?.id))">读取更早记录</button>
+      </details>
       <h3>按来源导入</h3>
       <p>{{ selected ? '主领域为 ' + selected.name : '请先从上方选择主领域' }}。每批限同一已核准站点的 1～100 条记录。</p>
       <form @submit.prevent="run(importRecords)">
@@ -191,8 +295,8 @@ function openCatalog(event: Event) {
         <button class="primary" :disabled="!selected">导入并检查重复</button>
       </form>
       <p v-for="r in results" :key="r.external_id">{{ r.external_id }} · {{ labels[r.status] }}
-        <span v-if="r.review_id">复核编号 #{{ r.review_id }}，请刷新下方复核队列</span>
-        <RouterLink v-else-if="r.achievement_id" :to="'/achievements/' + r.achievement_id">查看成果</RouterLink>
+        <span v-if="r.review_id">复核编号 #{{ r.review_id }}{{ r.status === 'review_required' ? '，请刷新下方复核队列' : '' }}</span>
+        <RouterLink v-if="r.achievement_id && r.status !== 'review_required'" :to="'/achievements/' + r.achievement_id">查看成果</RouterLink>
       </p>
     </fieldset>
   </details>

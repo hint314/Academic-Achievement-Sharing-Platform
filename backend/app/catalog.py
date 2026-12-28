@@ -9,6 +9,7 @@ from . import auth, contracts as c
 from .claims import Input, audit, verified_mutation
 from .db import connection, tables
 from .reviews import achievement_snapshot
+from .statistics import METRIC, VERSION, _usable_snapshot
 
 public_router = APIRouter()
 router = APIRouter(prefix='/api/admin/catalog', dependencies=[
@@ -157,3 +158,74 @@ def options(q: str = Query('', max_length=100), db=Depends(connection)):
                           | cast(f.c.aliases, String).contains(term, autoescape=True))
     return [dict(key=str(r.id), label=r.name, code=r.code)
             for r in db.execute(stmt.order_by(f.c.name, f.c.id).limit(100))]
+
+class UndoSource(Input):
+    version: Id
+    review_id: Id
+    reason: str = Field(min_length=4, max_length=500)
+
+
+@router.post('/works/{key}/undo-source', summary='撤销最近一次重复来源关联并退回复核', **contract(dict, True))
+def undo_source(key: Id, data: UndoSource, actor=Depends(auth.require_csrf)):
+    t = tables()
+    etl, raw, links_table = (t[k] for k in ('etl_record_result', 'source_record_revision', 'achievement_source'))
+    changes, revisions = t['update_record'], t['achievement_revision']
+    with verified_mutation(actor) as db:
+        review = db.execute(select(etl).where(etl.c.id == data.review_id).with_for_update()).first()
+        work = work_row(db, t, key, lock=True)
+        if not review or review.status != 'PASSED' or work.version != data.version:
+            raise HTTPException(409, '复核记录或成果已变化，请重新核对')
+        source_id = db.scalar(select(raw.c.source_record_id).where(raw.c.id == review.source_revision_id))
+        change = db.execute(select(changes.c.id, revisions.c.snapshot).select_from(
+            changes.join(revisions, changes.c.revision_id == revisions.c.id)).where(
+                revisions.c.achievement_id == key, revisions.c.aggregate_version == work.version,
+                changes.c.field_path == 'source_record_ids', changes.c.source_record_id == source_id)).first()
+        sources = db.execute(select(links_table).where(links_table.c.achievement_id == key)
+                             .order_by(links_table.c.source_record_id).with_for_update()).all()
+        if (not change or change.snapshot.get('source_revision_id') != str(review.source_revision_id)
+                or len(sources) < 2 or not any(r.source_record_id == source_id and r.match_method in
+                ('MANUAL_CANDIDATE_REVIEW', 'CATALOG_MATCH') for r in sources)):
+            raise HTTPException(409, '只允许撤销最近一次重复来源关联，原始来源必须保留')
+        db.execute(delete(links_table).where(links_table.c.achievement_id == key,
+                                            links_table.c.source_record_id == source_id))
+        version = work.version + 1
+        db.execute(update(t['achievement']).where(t['achievement'].c.id == key).values(version=version))
+        payload = dict(review.normalized_payload)
+        if 'target_version' in payload:
+            payload['target_version'] = str(version)
+        db.execute(update(etl).where(etl.c.id == review.id).values(
+            version=review.version + 1, status='REVIEW_REQUIRED', issues=['CANDIDATE_DUPLICATE'],
+            reviewed_by=None, review_reason=None, reviewed_at=None, normalized_payload=payload, achievement_id=key))
+        snapshot = achievement_snapshot(db, t, work, review.source_revision_id)
+        snapshot['previous_review'] = dict(id=str(review.id), version=str(review.version), issues=review.issues,
+            actor=str(review.reviewed_by) if review.reviewed_by else None, reason=review.review_reason,
+            time=review.reviewed_at.isoformat() if review.reviewed_at else None)
+        revision = db.execute(insert(revisions).values(
+            achievement_id=key, aggregate_version=version, snapshot=snapshot, actor_id=actor.id,
+            reason='撤销来源关联：' + data.reason, rule_version='undo-source-v1')).inserted_primary_key[0]
+        db.execute(insert(changes).values(
+            revision_id=revision, field_path='source_record_ids', source_record_id=source_id,
+            old_value=[str(r.source_record_id) for r in sources], new_value=snapshot['source_record_ids'],
+            manual_override=True, target_type='achievement', target_id=key, actor_id=actor.id, rule_version='undo-source-v1'))
+        db.execute(insert(t['outbox_event']).values(achievement_id=key, aggregate_version=version, event_type='UPSERT'))
+        audit(db, actor.id, key, 'UNDO_SOURCE', entity_type='achievement', review_id=str(review.id),
+              source_record_id=str(source_id), change_id=str(change.id), version=str(version))
+        return dict(version=str(version), review_version=str(review.version + 1))
+
+
+@router.get('/statistics-history', summary='读取已保存的全库历史统计与分类版本', **contract(list[dict]))
+def history_stats(before: Id | None = None, db=Depends(connection)):
+    s = tables()['statistics_snapshot']
+    stmt = select(s).where(s.c.metric_key == METRIC, s.c.definition_version.in_([VERSION, 'primary-field-v3']))
+    if before:
+        stmt = stmt.where(s.c.id < before)
+    results = []
+    for row in db.execute(stmt.order_by(s.c.id.desc()).limit(10)):
+        basis = row.basis_revisions
+        if (row.filters != {} or not isinstance(basis, dict) or not basis.get('public')
+                or not _usable_snapshot(row, basis['public'])):
+            continue
+        results.append(dict(id=str(row.id), definition=row.definition_version,
+                            taxonomy_versions=basis.get('taxonomy_versions', []),
+                            result=c.Statistics.model_validate(row.result_payload).model_dump()))
+    return results

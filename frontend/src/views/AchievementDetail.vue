@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { detailNames, typeNames, type Detail } from '../api'
-import { accessNames, publicUrl, searchQuery, updated } from '../research'
+import { accessNames, fragments, publicUrl, searchQuery, updated } from '../research'
 
 const props = defineProps<{ detail: Detail }>()
 const route = useRoute()
@@ -41,12 +41,6 @@ async function copyCitation() {
     copyStatus.value = '请选中文字手动复制'
   }
 }
-function fragments(text: string) {
-  const q = typeof route.query.q === 'string' ? route.query.q.trim() : ''
-  if (!q || q.length > 200) return [text]
-  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return text.split(new RegExp('(' + escaped + ')', 'gi'))
-}
 </script>
 
 <template>
@@ -76,7 +70,7 @@ function fragments(text: string) {
       </div>
       <section v-if="detail.abstract">
         <h2>摘要</h2>
-        <p class="bio-text"><template v-for="(part, i) in fragments(detail.abstract)" :key="i"><mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
+        <p class="bio-text"><template v-for="(part, i) in fragments(detail.abstract, route.query)" :key="i"><mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
       </section>
       <section>
         <h2>成果信息</h2>
