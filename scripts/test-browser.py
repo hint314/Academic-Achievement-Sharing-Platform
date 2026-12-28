@@ -1,7 +1,8 @@
-"""Run Edge tests on private ports and a temporary MySQL schema, then clean up."""
+"""使用临时端口和独立 MySQL 库运行浏览器测试。"""
 import argparse
 import os
 import socket
+import signal
 import subprocess
 import sys
 import time
@@ -44,9 +45,11 @@ def main():
     parser.add_argument('--defer-reviews', action='store_true',
                         help='暂缓独立人工复核页用例，仍运行账号和认领审核测试')
     args = parser.parse_args()
-    if sys.platform != 'win32':
-        raise RuntimeError('This local browser runner currently requires Windows and Microsoft Edge.')
+    windows = sys.platform == 'win32'
+    options = {'creationflags': subprocess.CREATE_NO_WINDOW} if windows else {'start_new_session': True}
     original = db.database_url()
+    if original.host not in ('localhost', '127.0.0.1', '::1'):
+        raise RuntimeError('浏览器测试仅允许本机 MySQL。')
     root_password = os.getenv('AASP_LOCAL_ROOT_PASSWORD')
     if not root_password:
         raise RuntimeError('Start the local MySQL with scripts/start-local.cmd -NoWeb first.')
@@ -67,25 +70,25 @@ def main():
                            AASP_ALLOWED_ORIGINS=','.join([ui_url, api_url]), AASP_COOKIE_SECURE='false',
                            AASP_QA_OUTPUT=str(runtime))
         commands = [
-            ([str(ROOT / '.venv' / 'Scripts' / 'python.exe'), '-m', 'uvicorn', 'app.main:app',
+            ([sys.executable, '-m', 'uvicorn', 'app.main:app',
               '--host', '127.0.0.1', '--port', str(api_port)], ROOT / 'backend', api_url + '/api/health'),
-            (['cmd.exe', '/d', '/c', f'npm.cmd run dev -- --port {ui_port} --bypass-lock'],
+            (['node', 'node_modules/vite/bin/vite.js', '--port', str(ui_port), '--bypass-lock'],
              ROOT / 'frontend', ui_url),
         ]
         for index, (command, directory, url) in enumerate(commands):
             log = (runtime / f'server-{index}.log').open('w', encoding='utf-8')
             logs.append(log)
             process = subprocess.Popen(command, cwd=directory, env=environment, stdout=log,
-                                       stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+                                       stderr=subprocess.STDOUT, **options)
             processes.append(process)
             ready(url, process)
         print('Browser QA uses an isolated database and temporary ports. No development accounts are changed.', flush=True)
-        command = 'npm.cmd run test:e2e'
+        command = ['node', 'node_modules/@playwright/test/cli.js', 'test']
         if args.defer_reviews:
-            command += ' -- --grep-invert reviews[.]spec[.]ts'
+            command += ['--grep-invert', 'reviews[.]spec[.]ts']
             print('Deferred: reviews.spec.ts', flush=True)
-        result = subprocess.Popen(['cmd.exe', '/d', '/c', command],
-                                  cwd=ROOT / 'frontend', env=environment, creationflags=subprocess.CREATE_NO_WINDOW,
+        result = subprocess.Popen(command,
+                                  cwd=ROOT / 'frontend', env=environment, **options,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   encoding='utf-8', errors='replace')
         processes.append(result)
@@ -95,9 +98,11 @@ def main():
     finally:
         for process in reversed(processes):
             if process.poll() is None:
-                subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                if windows:
+                    subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+                else:
+                    os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=10)
         for log in logs:
             log.close()

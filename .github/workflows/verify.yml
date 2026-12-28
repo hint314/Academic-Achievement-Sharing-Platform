@@ -27,3 +27,63 @@ jobs:
           node-version: '24'
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-${{ github.sha }}
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: qa-${{ github.run_id }}-${{ github.run_attempt }}
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 127.0.0.1:34287:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DATABASE_URL: mysql+pymysql://root@127.0.0.1:34287/aasp_sandbox
+      AASP_LOCAL_ROOT_PASSWORD: qa-${{ github.run_id }}-${{ github.run_attempt }}
+      AASP_BROWSER: chromium
+      VITE_COLLECTION_TASKS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 后端依赖和离线脚本
+        run: |
+          mkdir -p runtime/reports
+          python -m pip install -r backend/requirements.txt coverage==7.18.0
+          PYTHONPATH=backend python -m pytest scripts -q --junitxml=runtime/reports/scripts.xml
+      - name: 独立 MySQL 回归与行覆盖率
+        working-directory: backend
+        run: |
+          python -m coverage run --source=app -m pytest tests -q --junitxml=../runtime/reports/backend.xml
+          python -m coverage json -o ../runtime/reports/coverage.json
+          python -m coverage report --fail-under=80
+      - name: 浏览器测试与审核写入复验
+        run: |
+          npm --prefix frontend ci
+          frontend/node_modules/.bin/playwright install --with-deps chromium
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$PWD/runtime/reports/browser.xml" python scripts/test-browser.py
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$PWD/runtime/reports/review.xml" python backend/tests/run_review_e2e.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-${{ github.sha }}
+          path: runtime/reports/
+          if-no-files-found: warn
+          retention-days: 14
