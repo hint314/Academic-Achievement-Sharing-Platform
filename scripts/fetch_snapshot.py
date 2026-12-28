@@ -65,6 +65,7 @@ def snapshot_head(client, url, budget):
             if delay is None:
                 raise
             time.sleep(delay)
+    raise RuntimeError('快照元数据重试次数已耗尽')
 
 
 class DigestReader:
@@ -184,6 +185,7 @@ def download(manifest, part, dest, workers, *, budget=None, progress=None):
                     if delay is None:
                         raise
                     time.sleep(delay)
+            raise RuntimeError('快照分段重试次数已耗尽')
 
         if not target.exists():
             if temp.exists() and temp.stat().st_size > size:

@@ -13,8 +13,8 @@ from app.collect import ensure_context, import_record
 from app.main import app
 
 
-@pytest.fixture
-def work():
+@pytest.fixture(name='work')
+def work_fixture():
     identity = uuid.uuid4().int % 10**15
     return {
         'id': f'https://openalex.org/W{identity}', 'title': f'AASP test {identity}',

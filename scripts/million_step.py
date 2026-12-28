@@ -28,9 +28,13 @@ GATES = ('owner11', 'exclusive_window', 'backup_restorable', 'obs_ready',
          'manifest_checked', 'monitoring_ok', 'baseline_saved')
 
 
+class PreflightError(ValueError):
+    """仅用于允许显示给操作者的前置条件提示。"""
+
+
 def require(ok, reason):
     if not ok:
-        raise ValueError(reason)
+        raise PreflightError(reason)
 
 
 def window(d, now, writing):
@@ -53,7 +57,7 @@ def plan(d, now):
     require(isinstance(r['schema'], str) and r['schema'].strip(), '缺少目标库名')
     total, free = r['total_gb'], r['free_gb']
     require(all(type(v) in (int, float) and math.isfinite(v) for v in (total, free))
-            and 0 < free <= total and type(r['auto_extend']) is bool, '容量或自动扩容状态无效')
+            and 0 < free <= total and isinstance(r['auto_extend'], bool), '容量或自动扩容状态无效')
     start, n, done = d['before'], d['target'], d['verified']
     require(all(type(v) is int for v in (start, n, done)) and 500000 <= start < 1000000
             and 0 <= done < n <= 50000 - start % 50000, '批次超界或已完成')
@@ -239,7 +243,7 @@ def main():
         return 0
     except Exception as exc:
         # 底层连接异常可能含地址，终端只展示本脚本的校验信息和异常类型。
-        print('BLOCKED', type(exc).__name__, str(exc) if type(exc) is ValueError else '', file=sys.stderr)
+        print('BLOCKED', type(exc).__name__, str(exc) if isinstance(exc, PreflightError) else '', file=sys.stderr)
         return 2
 
 

@@ -29,8 +29,8 @@ def review_admin(isolated_mysql_module):
 
 
 @contextmanager
-def logged_client(app, account):
-    with TestClient(app, headers=WEB, client=(name(), 50000)) as client:
+def logged_client(application, account):
+    with TestClient(application, headers=WEB, client=(name(), 50000)) as client:
         session = login(client, account)
         client.headers.update(csrf(session))
         yield client

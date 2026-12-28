@@ -5,7 +5,7 @@ from sqlalchemy import delete, select, update
 from app import db
 from app.search import snapshot_available
 from app.search_delta import drain_batch
-from test_public_chain import ingest, work
+from test_public_chain import ingest, work_fixture
 
 
 def apply(name):

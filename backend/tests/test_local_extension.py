@@ -4,8 +4,8 @@ from uuid import uuid4
 from sqlalchemy import delete, update
 
 from app import db
-from test_claims import approve, owner, portal, submit
-from test_public_chain import ingest, work
+from test_claims import approve, owner_fixture, portal, submit
+from test_public_chain import ingest, work_fixture
 
 
 def test_discovery(fresh_mysql, client, work):

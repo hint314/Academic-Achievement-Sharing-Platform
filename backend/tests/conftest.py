@@ -20,8 +20,8 @@ def temporary_mysql_database():
     password = os.getenv('AASP_LOCAL_ROOT_PASSWORD')
     if not password:
         pytest.fail('Tests require the isolated local MySQL from scripts/start-local.cmd')
-    name = 'aasp_test_' + uuid.uuid4().hex
-    test_url = original_url.set(username='root', password=password, database=name)
+    schema_name = 'aasp_test_' + uuid.uuid4().hex
+    test_url = original_url.set(username='root', password=password, database=schema_name)
     if db.engine.cache_info().currsize:
         db.engine().dispose()
     db.engine.cache_clear()
@@ -35,9 +35,9 @@ def temporary_mysql_database():
         db.engine.cache_clear()
         db.tables.cache_clear()
         admin = create_engine(test_url.set(database=''), isolation_level='AUTOCOMMIT')
-        assert name.startswith('aasp_test_') and name.isidentifier()
+        assert schema_name.startswith('aasp_test_') and schema_name.isidentifier()
         with admin.connect() as connection:
-            connection.exec_driver_sql(f'DROP DATABASE IF EXISTS `{name}`')
+            connection.exec_driver_sql(f'DROP DATABASE IF EXISTS `{schema_name}`')
         admin.dispose()
         os.environ['DATABASE_URL'] = original_url.render_as_string(hide_password=False)
 

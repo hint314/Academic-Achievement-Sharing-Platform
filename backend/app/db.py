@@ -53,18 +53,18 @@ def migrate():
     if not url.database or not re.fullmatch(r'[a-zA-Z0-9_]+', url.database):
         raise ValueError('Invalid database name')
     admin = create_engine(url.set(database=''), isolation_level='AUTOCOMMIT')
-    with admin.connect() as connection:
-        connection.exec_driver_sql(
+    with admin.connect() as conn:
+        conn.exec_driver_sql(
             f'CREATE DATABASE IF NOT EXISTS `{url.database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci'
         )
     admin.dispose()
-    with engine().begin() as connection:
-        connection.exec_driver_sql(
+    with engine().begin() as conn:
+        conn.exec_driver_sql(
             'CREATE TABLE IF NOT EXISTS schema_migration '
             '(name VARCHAR(100) PRIMARY KEY, checksum CHAR(64) NOT NULL, '
             'applied_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)) ENGINE=InnoDB'
         )
-        applied = dict(connection.exec_driver_sql(
+        applied = dict(conn.exec_driver_sql(
             'SELECT name, checksum FROM schema_migration'
         ).all())
         for path, contents, checksum in pending_migrations(ROOT / 'migrations', applied):
@@ -72,8 +72,8 @@ def migrate():
             statements = re.sub(r'^\s*--.*$', '', contents, flags=re.MULTILINE).split(';')
             for statement in statements:
                 if statement.strip():
-                    connection.exec_driver_sql(statement)
-            connection.execute(
+                    conn.exec_driver_sql(statement)
+            conn.execute(
                 text('INSERT INTO schema_migration(name,checksum) VALUES(:name,:checksum)'),
                 {'name': path.name, 'checksum': checksum},
             )

@@ -202,8 +202,8 @@ def statistics(db=Depends(connection)):
 
 def create_app(*extra_routers: APIRouter) -> FastAPI:
     """每次创建独立应用，联调路由不会写入默认实例。"""
-    app = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
-    app.add_middleware(
+    application = FastAPI(title='AASP', description='学术成果分享平台 · 本地工程', version='0.1.0')
+    application.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins(),
         allow_credentials=True,
@@ -211,30 +211,30 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
         allow_methods=['GET', 'POST', 'PATCH'],
         allow_headers=['Content-Type', 'X-AASP-Client', 'X-CSRF-Token'],
     )
-    app.include_router(auth_router)
-    app.include_router(audit_router)
-    app.include_router(claims_router)
-    app.include_router(collection_router)
-    app.include_router(reviews_router)
-    app.include_router(catalog_router)
-    app.include_router(field_router)
-    app.include_router(registry_router)
-    app.add_exception_handler(RequestValidationError, validation_error)
-    app.middleware('http')(private_response_headers)
-    app.include_router(request_router(public_condition))
-    app.include_router(discovery_router(public_condition))
-    app.include_router(public_router)
+    application.include_router(auth_router)
+    application.include_router(audit_router)
+    application.include_router(claims_router)
+    application.include_router(collection_router)
+    application.include_router(reviews_router)
+    application.include_router(catalog_router)
+    application.include_router(field_router)
+    application.include_router(registry_router)
+    application.add_exception_handler(RequestValidationError, validation_error)
+    application.middleware('http')(private_response_headers)
+    application.include_router(request_router(public_condition))
+    application.include_router(discovery_router(public_condition))
+    application.include_router(public_router)
     for router in extra_routers:
-        app.include_router(router)
+        application.include_router(router)
     # 逐层展开前缀，避免同一路径在请求分派与 OpenAPI 中指向不同处理器。
     seen = set()
-    for route in iter_route_contexts(app.routes):
+    for route in iter_route_contexts(application.routes):
         for method in route.methods or ():
             key = (method, re.sub(r'\{[^}]+\}', '{}', route.path))
             if key in seen:
                 raise ValueError(f'Duplicate route: {method} {route.path}')
             seen.add(key)
-    return app
+    return application
 
 
 app = create_app()
