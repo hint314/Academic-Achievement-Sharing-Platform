@@ -26,13 +26,14 @@ for (const width of [1366, 390]) {
       return route.fulfill({ json: { items, total, page: number, page_size: 10 } })
     })
     await page.goto('/?q=图检索&achievement_type=paper&year=2025&open_access=OPEN&sort=oldest&page=2')
-    const select = page.getByLabel('领域', { exact: true })
+    const select = page.getByRole('button', { name: /全部领域|已选领域/ })
     await expect(page.getByText('第 2 页')).toBeVisible()
     const combinedSearch = page.waitForRequest(request => {
       const url = new URL(request.url())
       return url.pathname === '/api/achievements' && url.searchParams.get('field_id') === '12'
     })
-    await select.selectOption({ label: '计算机科学' })
+    await select.click()
+    await page.getByRole('checkbox', { name: /计算机科学/ }).check()
     const params = new URL((await combinedSearch).url()).searchParams
     expect(Object.fromEntries(params)).toEqual({
       q: '图检索', page: '1', page_size: '10', sort: 'oldest',
@@ -43,15 +44,17 @@ for (const width of [1366, 390]) {
     await expect(page.getByRole('link', { name: '图检索样本 2' })).toBeVisible()
     await expect(page.getByRole('link', { name: '图检索样本 2' })).toHaveAttribute('href', /field_id=12.*page=2/)
     await page.reload()
-    await expect(select).toHaveValue('12')
+    await expect(page.getByRole('group', { name: '已选领域' })).toContainText('计算机科学 #12')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     if (output) await page.screenshot({ path: join(output, `search-${width}.png`), fullPage: true })
 
-    await select.selectOption({ label: '数学' })
+    await select.click()
+    await page.getByRole('checkbox', { name: /计算机科学/ }).uncheck()
+    await page.getByRole('checkbox', { name: /数学/ }).check()
     await expect(page.getByText(/暂无匹配成果/)).toBeVisible()
     await expect(page.getByText('第 1 页')).toBeVisible()
     await expect(page.getByRole('button', { name: '下一页' })).toBeDisabled()
-    await select.selectOption('')
+    await page.getByText('清空领域').click()
     await expect(page.getByRole('link', { name: '图检索样本 1' })).toBeVisible()
     expect(new URL(page.url()).searchParams.has('field_id')).toBe(false)
   })
@@ -65,7 +68,7 @@ test('领域统计不可用时保留链接筛选，失败可重试并清空条�
     ? route.fulfill({ status: 503 })
     : route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 10 } }))
   await page.goto('/?q=测试&field_id=12&achievement_type=paper&year=2025&sort=oldest&open_access=OPEN&page=2')
-  await expect(page.getByLabel('领域', { exact: true })).toHaveValue('12')
+  await expect(page.getByText('领域 #12 ×')).toBeVisible()
   await expect(page.getByRole('alert')).toContainText('检索失败')
   await expect(page.getByRole('button', { name: '上一页' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '下一页' })).toBeDisabled()
@@ -79,15 +82,15 @@ test('领域统计不可用时保留链接筛选，失败可重试并清空条�
   await page.getByRole('button', { name: '清空筛选' }).click()
   const params = new URL((await cleared).url()).searchParams
   expect(Object.fromEntries(params)).toEqual({ q: '', page: '1', page_size: '10', sort: 'newest' })
-  await expect(page.getByLabel('领域', { exact: true })).toHaveValue('')
+  await expect(page.getByText(/全部领域/)).toBeVisible()
   await expect(page.getByLabel('检索关键词')).toHaveValue('')
   await expect(page.getByLabel('年份')).toHaveValue('')
   await page.goBack()
-  await expect(page.getByLabel('领域', { exact: true })).toHaveValue('12')
+  await expect(page.getByText('领域 #12 ×')).toBeVisible()
   await expect(page.getByLabel('检索关键词')).toHaveValue('测试')
 })
 
-test('多领域链接刷新和翻页保留并集，主动换选后只查新领域', async ({ page }) => {
+test('多领域链接刷新和翻页保留并集，移除一项后只查剩余领域', async ({ page }) => {
   const queries: URLSearchParams[] = []
   await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
   await page.route('**/api/statistics', route => route.fulfill({ json: {
@@ -101,7 +104,8 @@ test('多领域链接刷新和翻页保留并集，主动换选后只查新领�
   })
   await page.goto('/?q=已提交&field_id=12&field_id=24')
   await expect(page.getByRole('heading', { name: '检索结果 12 项' })).toBeVisible()
-  await expect(page.getByLabel('领域', { exact: true }).locator('option:checked')).toHaveText('计算机科学、数学')
+  await expect(page.getByText('计算机科学 #12 ×')).toBeVisible()
+  await expect(page.getByText('数学 #24 ×')).toBeVisible()
   await page.getByLabel('检索关键词').fill('尚未提交')
   await page.getByRole('button', { name: '下一页' }).click()
   await expect(page.getByText('第 2 页')).toBeVisible()
@@ -113,7 +117,7 @@ test('多领域链接刷新和翻页保留并集，主动换选后只查新领�
     expect(params.getAll('field_id')).toEqual(['12', '24'])
     expect(params.get('q')).toBe('已提交')
   }
-  await page.getByLabel('领域', { exact: true }).selectOption('24')
+  await page.getByText('计算机科学 #12 ×').click()
   await expect(page.getByText('第 1 页')).toBeVisible()
   await expect.poll(() => queries.at(-1)?.getAll('field_id')).toEqual(['24'])
 })
@@ -133,7 +137,6 @@ test('慢请求返回时保留最新筛选的结果', async ({ page }) => {
   await page.goto('/?q=旧条件')
   await pending
   await page.getByLabel('检索关键词').fill('新条件')
-  await page.getByLabel('领域', { exact: true }).selectOption('')
   // 筛选变更可以在原请求未结束时提交下一次检索。
   await page.getByLabel('年份').fill('2025')
   await page.getByLabel('年份').press('Tab')
@@ -144,3 +147,64 @@ test('慢请求返回时保留最新筛选的结果', async ({ page }) => {
   await expect(page.getByLabel('检索关键词')).toHaveValue('新条件')
   await expect(page.getByRole('heading', { name: '检索结果 0 项' })).toBeVisible()
 })
+
+for (const width of [390, 768, 1366]) {
+  test(`4100 个领域按名称多选、键盘与详情返回 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const fields = Array.from({ length: 4100 }, (_, i) => ({
+      key: String(i + 1), count: 1,
+      label: i >= 4098 ? '人工智能' : i === 4097 ? '人工智能与' + '跨学科研究'.repeat(16) : '研究方向 ' + (i + 1),
+    }))
+    const item = { id: '17', title: '图谱研究', achievement_type: 'paper', year: 2025,
+      synthetic: true, version: '1', open_access_status: 'OPEN', updated_at: '2026-12-15T12:00:00Z' }
+    await page.route('**/api/auth/me', r => r.fulfill({ status: 401 }))
+    await page.route('**/api/statistics', r => r.fulfill({ json: { total: 4100, by_type: { paper: 4100 }, by_field: fields } }))
+    await page.route('**/api/achievements?*', r => r.fulfill({ json: { total: 1, items: [item] } }))
+    await page.route('**/api/achievements/17', r => r.fulfill({ json: { ...item, authors: [], sources: [], type_details: {} } }))
+    await page.goto('/')
+    await page.getByText(/全部领域/).click()
+    const choices = page.getByRole('checkbox')
+    await expect(choices).toHaveCount(50)
+    await page.getByText(/查看更多（已显示/).click()
+    await expect(choices).toHaveCount(100)
+    const input = page.getByLabel('搜索领域')
+    await input.fill('人工智能')
+    await expect(choices).toHaveCount(3)
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await expect(page.getByRole('group', { name: '已选领域' })).toHaveCount(0)
+    await input.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true })
+    await expect(input).toBeFocused()
+    await input.press('Enter')
+    await expect(choices.first()).toBeChecked()
+    await input.press('Enter')
+    await expect(choices.first()).not.toBeChecked()
+    await input.press('ArrowDown')
+    await expect(choices.first()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Space')
+    await expect(page).toHaveURL(/field_id=4099$/)
+    await choices.last().check()
+    await expect(page).toHaveURL(/field_id=4099&field_id=4100$/)
+    const selected = page.getByRole('group', { name: '已选领域' })
+    await expect(selected).toContainText('人工智能 #4099')
+    await expect(selected).toContainText('人工智能 #4100')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (output) await page.screenshot({ path: join(output, `fields-${width}.png`), fullPage: true })
+    await input.fill('无此方向')
+    await expect(page.getByText('暂无匹配领域')).toBeVisible()
+    await expect(selected).toContainText('人工智能 #4099')
+    await input.clear()
+    await expect(choices).toHaveCount(50)
+    await page.reload()
+    await expect(selected).toContainText('人工智能 #4100')
+    await page.getByRole('link', { name: item.title }).click()
+    await expect(page.getByRole('heading', { name: item.title })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/field_id=4099&field_id=4100$/)
+    await expect(selected).toContainText('人工智能 #4099')
+    await expect(selected).toContainText('人工智能 #4100')
+    await page.getByText('清空筛选').click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(selected).toHaveCount(0)
+  })
+}

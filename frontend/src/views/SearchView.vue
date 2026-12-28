@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FieldPicker from '../components/FieldPicker.vue'
 import ScholarFinder from '../components/ScholarFinder.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -9,8 +10,9 @@ const route = useRoute()
 const router = useRouter()
 const institution = ref(''), source = ref('')
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access = ref('')
-// 页面仍为单选。分享链接可含多个主领域，保留其并集直到用户主动换选。
-const field = ref<string | string[]>('')
+const field = ref<string[]>([])
+const expanded = ref(false)
+const fieldButton = ref<HTMLButtonElement>()
 const page = ref(1), total = ref(0), items = ref<Achievement[]>([])
 const busy = ref(false), error = ref('')
 const stats = ref<Statistics>()
@@ -27,7 +29,7 @@ function search() {
   const query = {
     institution: institution.value.trim() || undefined, source: source.value.trim() || undefined,
     q: q.value.trim() || undefined, achievement_type: kind.value || undefined,
-    field_id: field.value || undefined,
+    field_id: field.value.length ? field.value : undefined,
     year: year.value || undefined, open_access: access.value || undefined,
     sort: sort.value === 'oldest' ? sort.value : undefined,
   }
@@ -42,8 +44,10 @@ function paginate(target: number) {
 }
 
 function clearFilters() {
+  expanded.value = false
+  field.value = []
   institution.value = source.value = ''
-  q.value = kind.value = field.value = year.value = access.value = ''
+  q.value = kind.value = year.value = access.value = ''
   sort.value = 'newest'
   search()
 }
@@ -58,7 +62,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   institution.value = param('institution')
   source.value = param('source')
   const ids = route.query.field_id
-  field.value = Array.isArray(ids) ? ids.map(id => id ?? '') : param('field_id')
+  field.value = [...new Set((Array.isArray(ids) ? ids : [ids]).filter((id): id is string => !!id))]
   access.value = Object.hasOwn(accessNames, param('open_access')) ? param('open_access') : ''
   year.value = param('year')
   sort.value = param('sort') === 'oldest' ? 'oldest' : 'newest'
@@ -70,9 +74,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   if (institution.value) params.set('institution', institution.value)
   if (source.value) params.set('source', source.value)
   if (kind.value) params.set('achievement_type', kind.value)
-  if (Array.isArray(field.value)) {
-    for (const id of field.value) params.append('field_id', id)
-  } else if (field.value) params.set('field_id', field.value)
+  for (const id of field.value) params.append('field_id', id)
   if (year.value) params.set('year', year.value)
   if (access.value) params.set('open_access', access.value)
   try {
@@ -104,16 +106,10 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
           <option value="">全部类型</option>
           <option v-for="(name,key) in typeNames" :key="key" :value="key">{{ name }}</option>
         </select>
-        <select v-model="field" class="field-select" aria-label="领域" @change="search()">
-          <option value="">全部领域</option>
-          <option v-if="Array.isArray(field)" :value="field">
-            {{ field.map(id => fields.find(option => option.key === id)?.label ?? ('领域 ' + id)).join('、') }}
-          </option>
-          <option v-else-if="field && !fields.some(option => option.key === field)" :value="field">
-            领域 {{ field }}
-          </option>
-          <option v-for="option in fields" :key="option.key" :value="option.key">{{ option.label }}</option>
-        </select>
+        <button type="button" ref="fieldButton" class="secondary-button" :aria-expanded="expanded"
+          aria-controls="field-panel" @click="expanded = !expanded">
+          {{ field.length ? '已选领域 · ' + field.length : '全部领域' }} {{ expanded ? '▴' : '▾' }}
+        </button>
         <input v-model="year" type="number" min="1900" :max="maxYear" aria-label="年份" placeholder="年份" @change="search()">
         <select v-model="access" aria-label="开放状态" @change="search()">
           <option value="">全部开放状态</option>
@@ -124,6 +120,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
         </select>
         <button type="button" @click="clearFilters">清空筛选</button>
       </div>
+      <FieldPicker id="field-panel" :expanded="expanded" :options="fields" :selected="field"
+        @change="ids => { field = ids; search() }" @close="expanded = false; fieldButton?.focus()" />
       <details class="extras" :open="!!(route.query.institution || route.query.source)">
         <summary>按机构或来源筛选</summary>
         <div class="filters">
@@ -178,8 +176,4 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 .extras { margin: 12px 0; }
 .extras summary { cursor: pointer; }
 .extras input { max-width: 100%; min-width: 0; }
-.field-select {
-  width: min(16rem, 100%);
-  min-width: 0;
-}
 </style>
