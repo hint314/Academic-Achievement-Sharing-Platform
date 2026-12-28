@@ -40,3 +40,22 @@
 [复核队列](p09-v2/p09-reviews.png) · [普通用户受限](p09-v2/p09-forbidden.png) · [模拟多来源](p09-v2/p09-sources.png)
 
 [桌面详情](p09-v2/p09-detail-1366.png) · [手机详情](p09-v2/p09-detail-390.png) · [学者门户](p09-v2/p09-scholar-390.png) · [返回检索](p09-v2/p09-return-390.png)
+
+## 2026-12-28 ｜ p09 ｜ 第三阶段主领域检索
+
+分支 `feat/p09-phase3-fields` 从最新拉取的 `origin/main`（`f92a24d`）创建。功能和测试提交为 `fbd9076`，对应 FR-16～18、FR-27～30。使用 Codex 辅助实现和验证。
+
+`frontend/src/views/SearchView.vue` 继续从统计结果 `by_field` 取值。`frontend/src/components/FieldPicker.vue` 按名称过滤，按编号区分同名项，已选项可逐项移除。分享链接示例为 `/?field_id=4099&field_id=4100`，检索请求同样重复传参。未修改主辅领域检索、公共路由、接口或数据库。
+
+### 验收与复现
+
+- 在仓库根目录运行 `npm --prefix frontend run build`，类型检查和构建通过。`.venv/bin/python backend/contract.py` 校验通过，46 条路径、51 个操作。
+- 启动 `npm --prefix frontend run dev -- --port 5199`，在另一终端运行 `AASP_QA_OUTPUT="$PWD/runtime/p09-shots" AASP_E2E_BASE_URL=http://127.0.0.1:5199 npm --prefix frontend run test:e2e -- achievement-search.spec.ts`。Edge 专项 8/8 通过。
+- 模拟范围为统计、检索、详情和匿名身份响应。`frontend/tests/achievement-search.spec.ts` 本地生成 4,100 个领域。旧版实测 4,101 个选项节点，扣除“全部领域”后为 4,100 项。新版收起时没有候选框，首次展开 50 项，点击查看更多后 100 项。仅减少页面渲染数量，统计接口仍传输完整列表。
+- 输入“人工智能”匹配一条长名称及两条同名记录，模拟输入法选词事件不会误选。回车切换首项，方向键、Tab 和空格可选其他项。无匹配时保留已选标签，刷新、翻页、进详情再后退都保留多选。清空后恢复默认。统计返回 503 时仍可按编号回显和移除。
+- 本机 macOS、Edge 模拟视口截图见 [390px](p09-phase3/fields-390.png)、[768px](p09-phase3/fields-768.png)、[1366px](p09-phase3/fields-1366.png)。三个宽度均无页面横向溢出。未做真机、系统输入法或云端验收。
+- 本地联调用隔离 MySQL 和默认 FastAPI 应用，未拦截请求。390px 下选中测试库唯一领域 Fixture topic，检索请求携带 `field_id=1` 并返回 200，打开详情后浏览器后退仍显示该名称。
+- 隔离 MySQL 下在 `backend` 运行 `../.venv/bin/python -m pytest tests/test_local_extension.py tests/test_portal_resolution.py tests/test_achievement_search.py tests/test_catalog.py tests/test_reviews.py -q`，43 项通过，有一条测试客户端依赖弃用警告。
+- 完整浏览器回归在仓库根目录启动。仓库的 `scripts/test-browser.py` 限 Windows，macOS 临时适配了进程启动与清理，沿用迁移、`seed_browser_data()`、独立端口和 Edge，设置 `VITE_COLLECTION_TASKS=true`，66/66 通过。完整回归启动时包含原有 5 项检索测试。新增 3 个宽度的场景及键盘处理改进后，单独复跑上述检索专项 8 项，两个结果有重叠。
+
+回退时执行 `git revert fbd9076`，复测旧的多领域链接、翻页及清空，无需数据迁移。
