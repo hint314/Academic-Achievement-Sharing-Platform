@@ -48,6 +48,8 @@ def test_equivalent_results(fresh_mysql, client, work):
     cases.extend([{'q': 'name', 'page': p, 'page_size': 1, 'sort': 'oldest'} for p in (1, 2, 4)])
     cases.extend([{'q': 'name', 'year': 2025}, {'source': 'OpenAlex'}, {'year': 2016}])
 
+    cases.extend([dict(params, sort='relevance') for params in cases if params.get('q')])
+
     def pages():
         result = []
         for params in cases:
@@ -98,6 +100,7 @@ def test_revocation(indexed, client):
     assert not ready()
     for query in ('', 'Alpha', 'First'):
         assert client.get('/api/achievements', params={'q': query}).json()['total'] == 0
+        assert client.get('/api/achievements', params={'q': query, 'sort': 'relevance'}).json()['total'] == 0
 
 
 def test_unlink(indexed, client):

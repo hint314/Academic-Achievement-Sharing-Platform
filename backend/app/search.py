@@ -50,12 +50,16 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
     ranked = bool(sort == 'relevance' and keyword)
     if sort == 'relevance' and not ranked:
         sort = 'newest'
-    simple = not (ranked or institution.strip() or source.strip() or secondary_filter or field_ids
+    simple = not (institution.strip() or source.strip() or secondary_filter or field_ids
                   or achievement_type or open_access or '\n' in keyword)
     base = achievement
-    if simple and snapshot_available(db, tables):
+    indexed = simple and snapshot_available(db, tables)
+    if indexed:
         base = matching = tables['search_page']
         conditions = [snapshot_match(db, base.c, keyword)] if keyword else []
+        if ranked:
+            # 投影只负责召回，评分仍读取同一事务中的成果原文。
+            matching = base.join(achievement, base.c.id == achievement.c.id)
     elif keyword:
         # 先合并命中的成果 ID，避免为每条成果重复查作者，并保留精确计数。
         title_hits = select(achievement.c.id).where(achievement.c.title.contains(keyword, autoescape=True))
@@ -102,6 +106,9 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
         approved = (select(func.count(func.distinct(src.c.id))).select_from(link.join(raw).join(src))
                     .where(link.c.achievement_id == a.id, src.c.license_status == 'APPROVED')
                     .correlate(achievement).scalar_subquery())
+        # 可用投影中的每条成果至少有一个获批来源。全库只有一个时无需逐条计数。
+        if indexed and db.scalar(select(func.count()).select_from(src).where(src.c.license_status == 'APPROVED')) == 1:
+            approved = 1
         score = .60 * text_score + .20 * recent + .15 * complete + .05 * func.least(approved, 2) / 2
         candidates = candidates.add_columns(score.label('score'))
     if simple and not keyword and year is None:
