@@ -59,6 +59,22 @@ class Guards(unittest.TestCase):
             ci.assert_called_once_with(self.new.name)
         self.git.assert_not_called()
 
+    def test_retry_then_release_once(self):
+        self.api.side_effect = TimeoutError()
+        with patch('publish.time.sleep', side_effect=lambda _: setattr(self.api, 'side_effect', None)) as wait:
+            self.run_local_release('release')
+        wait.assert_called_once_with(2)
+        self.activate.assert_called_once_with(self.new)
+
+    def test_retry_rejects_moved_head(self):
+        self.api.return_value = {'commit': {'sha': self.new.name}}
+        self.git.side_effect = [ConnectionResetError(), '', 'c' * 40]
+        with (patch('publish.time.sleep'), patch.object(cd, 'eligible', return_value=True),
+              patch.object(cd, 'build') as build, self.assertRaisesRegex(RuntimeError, '正在更新')):
+            cd.publish()
+        build.assert_not_called()
+        self.activate.assert_not_called()
+
     def test_docs_only(self):
         self.api.return_value = {'commit': {'sha': self.new.name}}
         self.git.side_effect = ['', self.new.name, 'a' * 40, '', cd.WORKFLOW, '', '']
