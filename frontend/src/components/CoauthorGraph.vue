@@ -31,8 +31,7 @@ async function load() {
         {{ busy ? '正在取样…' : result ? '重新取样' : failed ? '重新加载合著图' : '查看合著图' }}
       </button>
     </header>
-    <p>按年份从新到旧，同年按成果 ID 升序。从前 {{ windowSize }} 篇公开论文中取前 {{ paperLimit }} 篇非模拟论文，
-      累计超过 {{ authorLimit }} 位作者的论文整篇跳过。仅反映本次取样范围。</p>
+    <p class="scope">从最新 {{ windowSize }} 篇公开论文中选取至多 {{ paperLimit }} 篇非模拟论文，合计不超过 {{ authorLimit }} 位作者。</p>
     <p v-if="failed" role="alert">合著图加载失败，请重试。</p>
     <template v-if="result">
       <p v-if="result.papers.length && result.papers.length < 30">样本有限，合著关系仅反映本次取样。</p>
@@ -107,7 +106,8 @@ async function load() {
 </template>
 
 <style scoped>
-.cooperation { border-top: 3px solid #3d4935; background: #fffdf7; padding: clamp(14px, 2vw, 24px); overflow-wrap: anywhere; }
+.cooperation { border-top: 1px solid var(--accent); padding:20px 0; overflow-wrap: anywhere; }
+.scope { color:var(--muted); }
 header, .metrics { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; }
 h2, h3 { margin: 0; font: bold 22px 'Songti SC', SimSun, serif; }
 h2 small { font: 14px sans-serif; color: #3d4935; border: 1px solid #879379; padding: 3px 7px; vertical-align: middle; }

@@ -37,7 +37,12 @@ export interface Statistics {
   definition: string
   generated_at: string
 }
+export interface ProfileExtras {
+  avatar: string; organization: string; position: string
+  email: string; phone: string; showContact: boolean
+}
 export interface PublicScholar {
+  profile?: ProfileExtras
   id: string; name: string; items: Achievement[]; portal_id: string; claimed: boolean
   public_bio: string | null; interests: string[]; homepage_url: string | null
 }

@@ -48,8 +48,8 @@ for (const width of [1366, 390]) {
     await page.getByRole('link', { name: '成果详情' }).click()
     await page.getByRole('link', { name: '返回成果发现' }).click()
     await expect(page.getByLabel('检索关键词')).toHaveValue('治理')
-    await expect(page.getByLabel('年份')).toHaveValue('2025')
-    await expect(page.getByLabel('开放状态')).toHaveValue('OPEN')
+    await expect(page.getByLabel('开始年份')).toHaveValue('2025')
+    await expect(page.getByLabel('全文获取')).toHaveValue('OPEN')
     await expect(page.getByLabel('排序')).toHaveValue('oldest')
     await expect(page.getByText('第 2 页')).toBeVisible()
     await fits(page)
@@ -66,7 +66,7 @@ test('门户不可用时允许重试，仅获授权的学者能看到维护入�
   await page.goto('/scholars/21')
   await expect(page.getByRole('alert')).toContainText('门户未公开')
   await page.getByText('重试').click()
-  await expect(page.getByText('维护门户')).toHaveAttribute('href', '/account/portals/905')
+  await expect(page.getByText('编辑个人资料')).toHaveAttribute('href', '/account/portals/905')
   await expect(page.getByText('认领此门户')).toHaveCount(0)
   await expect(page.getByText('暂无公开成果')).toBeVisible()
   await page.route('**/api/me/portals', r => r.fulfill({ json: { items: [{ id: '21' }] } }))
@@ -74,7 +74,7 @@ test('门户不可用时允许重试，仅获授权的学者能看到维护入�
   await page.reload()
   await grant
   await expect(page.getByText('已认领')).toBeVisible()
-  await expect(page.getByText('维护门户')).toHaveCount(0)
+  await expect(page.getByText('编辑个人资料')).toHaveCount(0)
 })
 
 test('管理员导航接入真实采集列表，普通用户无法访问', async ({ page }) => {

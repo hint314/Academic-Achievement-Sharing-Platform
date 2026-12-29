@@ -84,7 +84,7 @@ test('领域统计不可用时保留链接筛选，失败可重试并清空条�
   expect(Object.fromEntries(params)).toEqual({ q: '', page: '1', page_size: '10', sort: 'newest' })
   await expect(page.getByText(/全部领域/)).toBeVisible()
   await expect(page.getByLabel('检索关键词')).toHaveValue('')
-  await expect(page.getByLabel('年份')).toHaveValue('')
+  await expect(page.getByLabel('开始年份')).toHaveValue('')
   await page.goBack()
   await expect(page.getByText('领域 #12 ×')).toBeVisible()
   await expect(page.getByLabel('检索关键词')).toHaveValue('测试')
@@ -138,8 +138,8 @@ test('慢请求返回时保留最新筛选的结果', async ({ page }) => {
   await pending
   await page.getByLabel('检索关键词').fill('新条件')
   // 筛选变更可以在原请求未结束时提交下一次检索。
-  await page.getByLabel('年份').fill('2025')
-  await page.getByLabel('年份').press('Tab')
+  await page.getByLabel('开始年份').fill('2025')
+  await page.getByLabel('开始年份').press('Enter')
   await expect(page.getByText('暂无匹配成果', { exact: false })).toBeVisible()
   const oldResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('q') === '旧条件')
   release()
@@ -254,4 +254,55 @@ test('相关性排序保留链接，摘要高亮仅渲染文本', async ({ page 
   await expect(page).toHaveURL(/sort=relevance/)
   await expect(page.locator('.excerpt mark')).toHaveText('GRAPH')
   await expect(page.locator('.excerpt img')).toHaveCount(0)
+})
+
+test('年份区间跨年补页、倒序校验与免费全文筛选', async ({ page }) => {
+  await page.route('**/api/auth/me', r => r.fulfill({ status: 401 }))
+  await page.route('**/api/statistics', r => r.fulfill({ json: { total: 120, by_field: [] } }))
+  const rows = [2025, 2024, 2023, 2022].flatMap(year =>
+    Array.from({length: year === 2024 ? 7 : 40}, (_, i) => ({
+      year, title: '文献 ' + year + '-' + i, id: String(year * 100 + i),
+      achievement_type: 'paper', open_access_status: 'OPEN',
+    })))
+  await page.route('**/api/achievements?*', r => {
+    const p = new URL(r.request().url()).searchParams
+    const hits = rows.filter(row => !p.has('year') || row.year === Number(p.get('year')))
+    const size = Number(p.get('page_size')), start = (Number(p.get('page')) - 1) * size
+    return r.fulfill({ json: { items: hits.slice(start, start + size), total: hits.length } })
+  })
+  await page.goto('/')
+  await page.getByLabel('开始年份').fill('2024')
+  await page.getByLabel('结束年份').fill('2023')
+  await page.getByRole('button', {name:'应用', exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('不能晚于')
+  await page.getByLabel('开始年份').fill('2023')
+  await page.getByLabel('结束年份').fill('2024')
+  await page.getByRole('button', {name:'应用', exact:true}).click()
+  await expect(page.getByText('文献 2023-2', {exact:true})).toBeVisible()
+  await expect(page.locator('.result-card')).toHaveCount(10)
+  await page.getByText('下一页').click()
+  await expect(page.locator('.result-card').first()).toContainText('2023-3')
+  await expect(page.locator('.result-card').last()).toContainText('2023-12')
+  await page.getByLabel('全文获取').selectOption('OPEN')
+  await expect(page).toHaveURL(/year_from=2023&year_to=2024&open_access=OPEN/)
+})
+
+test('学科方向逐层筛选后只提交具体主题编号', async ({ page }) => {
+  await page.route('**/api/auth/me', r => r.fulfill({status:401}))
+  await page.route('**/api/statistics', r => r.fulfill({json:{total:2,by_field:[
+    {label:'Advanced Neural Network Applications',key:'449',count:1},
+    {label:'Remote-Sensing Image Classification',key:'99',count:1},
+  ]}}))
+  await page.route('**/api/achievements?*', r => r.fulfill({json:{items:[],total:0}}))
+  await page.goto('/')
+  await page.getByText(/全部领域/).click()
+  await page.getByText(/理工科学/).click()
+  await page.getByText(/计算机科学/).click()
+  await page.getByLabel('细分方向').selectOption('计算机视觉与模式识别')
+  await page.getByRole('checkbox').first().check()
+  await expect(page).toHaveURL(/field_id=449/)
+  await page.getByRole('button', {name:/全选此方向/}).click()
+  await expect(page).toHaveURL(/field_id=449&field_id=99/)
+  await page.getByRole('button', {name:/取消全选/}).click()
+  await expect(page).toHaveURL(/\/$/)
 })

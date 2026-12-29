@@ -89,7 +89,7 @@ test.describe('accounts and permissions on isolated fixtures', () => {
   test('scholar sees their grant and cannot open another private portal', async ({ page }) => {
     await login(page, scholar)
     await expect(page.getByText('学者', { exact: true })).toBeVisible()
-    await page.getByRole('link', { name: '查看门户授权', exact: true }).click()
+    await page.getByRole('link', { name: '编辑个人资料', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Fixture Researcher', exact: true })).toBeVisible()
     await page.goto('/account/portals/' + process.env.AASP_E2E_OTHER_PORTAL)
     await expect(page.getByRole('alert')).toHaveText('你没有此门户的维护授权')

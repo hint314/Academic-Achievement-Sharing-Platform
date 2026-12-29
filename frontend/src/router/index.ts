@@ -13,6 +13,7 @@ const router = createRouter({
     return { top: 0 }
   },
   routes: [
+    { path: '/welcome', name: 'welcome', component: () => import('../views/WelcomeView.vue') },
     { path: '/', name: 'search', component: DiscoveryView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
     { path: '/scholars/:id', name: 'scholar', component: ResearchView },

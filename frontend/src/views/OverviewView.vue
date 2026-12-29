@@ -8,12 +8,18 @@ const stats = ref<Statistics>()
 const loading = ref(false)
 const failed = ref(false)
 const expanded = ref(false)
+const fieldTerm = ref('')
+const limit = ref(50)
+const allYears = ref(false)
+const hovered = ref<number>()
 const format = new Intl.NumberFormat('zh-CN').format
 
 async function load() {
   loading.value = true
-  failed.value = false
-  expanded.value = false
+  failed.value = expanded.value = allYears.value = false
+  limit.value = 50
+  fieldTerm.value = ''
+  hovered.value = undefined
   stats.value = undefined
   try {
     stats.value = await get<Statistics>('/statistics')
@@ -25,34 +31,40 @@ async function load() {
 }
 onMounted(load)
 
-const distributions = computed(() => {
-  const data = stats.value
-  if (!data?.total) return []
-  const types = Object.keys({ ...typeNames, ...data.by_type }).map((key) => ({
-    key, label: typeNames[key] ?? key, count: data.by_type[key] ?? 0,
-  }))
-  const years = data.by_year.map(({ year, count }) => ({ key: String(year), label: String(year), count }))
-  const missing = data.total - years.reduce((sum, row) => sum + row.count, 0)
-  if (missing > 0) years.push({ key: 'unknown', label: '年份未知', count: missing })
-  return [
-    { title: '研究领域分布', rows: data.by_field, color: '#3d4935' },
-    { title: '成果类型分布', rows: types, color: '#815739' },
-    { title: '年度成果分布', rows: years, color: '#315e47' },
-  ].map(group => ({
-    ...group,
-    peak: group.rows.reduce((max, row) => Math.max(max, row.count), 1),
-  }))
+const types = computed(() => Object.keys({ ...typeNames, ...stats.value?.by_type }).map(key => ({
+  key, label: typeNames[key] ?? key, count: stats.value?.by_type[key] ?? 0,
+})))
+const ranked = computed(() => [...(stats.value?.by_field ?? [])].sort((a,b) => b.count - a.count))
+const fields = computed(() => {
+  if (!expanded.value) return ranked.value.slice(0, 8)
+  const term = fieldTerm.value.trim().toLowerCase()
+  return ranked.value.filter(row => row.label.toLowerCase().includes(term))
 })
+const years = computed(() => [...(stats.value?.by_year ?? [])].sort((a,b) => a.year - b.year))
+const missing = computed(() => (stats.value?.total ?? 0) - years.value.reduce((sum, y) => sum + y.count, 0))
+const visibleYears = computed(() => allYears.value ? years.value : years.value.slice(-20))
+const peak = computed(() => visibleYears.value.reduce((best, row) => !best || row.count > best.count ? row : best, undefined as Statistics['by_year'][number] | undefined))
+const selected = computed(() => visibleYears.value.find(y => y.year === hovered.value) ?? peak.value)
+
+function showYear(index: number) {
+  const length = visibleYears.value.length
+  if (index === 0 || index === length - 1) return true
+  if (allYears.value) return index % 5 === 0 && index < length - 2
+  return length > 5 && index === Math.floor(length / 2)
+}
 </script>
 
 <template>
   <article class="overview" :aria-busy="loading">
-    <header class="banner">
+    <header>
       <h1>数据概览</h1>
-      <p>全时段公开成果 · 主领域、类型与年度分布</p>
+      <template v-if="stats">
+        <time :datetime="stats.generated_at">更新于 {{ new Date(stats.generated_at).toLocaleString('zh-CN') }}</time>
+        <button @click="load">刷新统计</button>
+      </template>
     </header>
     <p v-if="loading" role="status">正在统计公开成果…</p>
-    <div v-else-if="failed" class="summary">
+    <div v-else-if="failed">
       <span role="alert">统计数据加载失败，请稍后重试。</span>
       <button @click="load">重试</button>
     </div>
@@ -60,29 +72,62 @@ const distributions = computed(() => {
       <div class="summary">
         <div>公开成果总量 <strong>{{ format(stats.total) }}</strong> 项</div>
         <div>覆盖 <strong>{{ format(stats.by_field.length) }}</strong> 个主领域</div>
-        <time :datetime="stats.generated_at">更新于 {{ new Date(stats.generated_at).toLocaleString('zh-CN') }}</time>
-        <button @click="load">刷新统计</button>
       </div>
       <p v-if="!stats.total" role="status">暂无符合公开条件的成果。</p>
-      <p v-else-if="stats.total < 30" class="notice">样本有限，公开成果不足 30 项，分布仅供参考。</p>
+      <p v-else-if="stats.total < 30">样本有限，公开成果不足 30 项，分布仅供参考。</p>
       <div v-if="stats.total" class="charts">
-        <section v-for="(group, index) in distributions" :key="group.title">
-          <h2>{{ group.title }}<small>单位：项</small></h2>
+        <section class="annual">
+          <header>
+            <h2>年度成果分布</h2>
+            <button v-if="years.length > 20" :aria-pressed="allYears" @click="allYears = !allYears; hovered = undefined">
+              {{ allYears ? '最近 20 个年份' : '所有年份' }}
+            </button>
+          </header>
+          <p v-if="selected" class="readout">{{ selected === peak ? '峰值 · ' : '' }}{{ selected.year }} 年　<b>{{ format(selected.count) }}</b> 项</p>
+          <div class="viewport">
+            <div v-if="peak" class="plot" :class="{ history: allYears }" @mouseleave="hovered = undefined" @focusout="hovered = undefined">
+              <RouterLink v-for="(row,i) in visibleYears" :key="row.year"
+                :to="{name:'search',query:{year:String(row.year)}}"
+                :aria-label="row.year + ' 年，' + format(row.count) + ' 项'"
+                :class="{ active: row === selected }" @mouseenter="hovered = row.year" @focus="hovered = row.year">
+                <i :style="{ height: row.count / Math.max(1,peak.count) * 100 + '%' }"></i>
+                <span v-if="showYear(i)">{{ row.year }}</span>
+              </RouterLink>
+            </div>
+          </div>
+          <p v-if="missing > 0">年份未知　{{ format(missing) }} 项</p>
+        </section>
+        <section class="fields">
+          <header>
+            <h2>研究领域分布</h2>
+            <button v-if="ranked.length > 8" :aria-expanded="expanded" @click="expanded = !expanded; fieldTerm = ''; limit = 50">
+              {{ expanded ? '收起领域' : '查看全部 ' + format(ranked.length) + ' 个领域' }}
+            </button>
+          </header>
+          <input v-if="expanded" v-model="fieldTerm" @input="limit = 50" type="search" aria-label="查找领域" placeholder="按领域名称查找">
+          <p v-if="!fields.length">暂无匹配领域</p>
+          <ol :key="fieldTerm + expanded" :class="{ expanded }">
+            <li v-for="row in fields.slice(0, limit)" :key="row.key">
+              <RouterLink :to="{name:'search',query:{field_id:row.key}}">
+                <span>{{ row.label }}</span><b>{{ format(row.count) }}</b>
+                <i :style="{width: row.count / (ranked[0]?.count || 1) * 100 + '%'}"></i>
+              </RouterLink>
+            </li>
+          </ol>
+          <button v-if="fields.length > limit" @click="limit += 50">显示更多领域（{{ limit }} / {{ format(fields.length) }}）</button>
+        </section>
+        <section class="types">
+          <h2>成果类型分布</h2>
           <ul>
-            <li v-for="row in index === 0 && !expanded ? group.rows.slice(0, 8) : group.rows" :key="row.key">
-              <span>{{ row.label }}</span>
+            <li v-for="row in types" :key="row.key">
+              <RouterLink v-if="row.count && typeNames[row.key]" :to="{name:'search',query:{achievement_type:row.key}}">{{ row.label }} ↗</RouterLink>
+              <span v-else>{{ row.label }}</span>
               <b>{{ format(row.count) }}</b>
-              <div class="track" aria-hidden="true">
-                <div :style="{ width: row.count / group.peak * 100 + '%', background: group.color }"></div>
-              </div>
             </li>
           </ul>
-          <button v-if="index === 0 && group.rows.length > 8" :aria-expanded="expanded" @click="expanded = !expanded">
-            {{ expanded ? '收起领域' : '查看全部 ' + format(group.rows.length) + ' 个领域' }}
-          </button>
         </section>
       </div>
-      <p class="definition">统计口径 · {{ stats.definition }}</p>
+      <details><summary>统计口径</summary>{{ stats.definition }}</details>
     </template>
     <InstitutionRanking v-if="stats" />
     <SampleRelations />
@@ -90,38 +135,44 @@ const distributions = computed(() => {
 </template>
 
 <style scoped>
-.overview { background: #f3f0e6; color: #2b2c24; padding: clamp(14px, 2vw, 28px); font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
-.banner { padding: clamp(24px, 4vw, 56px) 5%; background: linear-gradient(90deg, #30352b 0%, #30352be6 30%, #30352b15 85%), url('../assets/academy-fresco.png') center 47% / cover; color: #fffdf4; }
-h1, h2 { font-family: 'Songti SC', SimSun, serif; margin: 0; }
-h1 { font-size: clamp(32px, 4vw, 50px); letter-spacing: .08em; }
-.banner p { margin: 6px 0 0; }
-.summary, h2 { display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; }
-.summary { padding: 22px 0; border-bottom: 1px solid #d5cdb9; }
-strong { font: bold 32px Georgia, serif; color: #815739; margin: 0 5px; }
-time, small { margin-left: auto; font: 13px/1.6 sans-serif; color: #605c50; }
-button { padding: 7px 16px; background: #3d4935; color: white; border: 0; border-radius: 3px; }
-button:hover { background: #30352b; }
-button:focus-visible { outline: 2px solid #815739; }
-[role=alert] { color: #963a32; }
-.notice { color: #815739; }
-.charts { display: grid; gap: 16px; grid-template-columns: 1.3fr 1fr 1fr; margin-top: 20px; align-items: start; }
-section { background: #fffdf7; border: 1px solid #d5cdb9; padding: 20px; min-width: 0; }
-h2 { font-size: 21px; border-bottom: 1px solid #d5cdb9; padding-bottom: 12px; gap: 4px; }
-ul { padding: 0; margin: 0; list-style: none; max-height: 470px; overflow-y: auto; }
-li { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0; overflow-wrap: anywhere; }
-.track { grid-column: 1 / -1; height: 7px; background: #eeeade; }
-.track div { height: 100%; }
-section button { margin-top: 14px; }
-.definition { color: #605c50; margin: 20px 0 0; }
-@media (max-width: 1000px) {
-  .charts { grid-template-columns: 1fr 1fr; }
-  section:first-child { grid-column: 1 / -1; }
-  time { margin-left: 0; }
-}
-@media (max-width: 680px) {
-  .charts { grid-template-columns: 1fr; }
-  .banner { background-image: linear-gradient(#30352bc9, #30352bc9), url('../assets/academy-fresco.png'); }
-  .summary { justify-content: space-between; gap: 10px; }
-  strong { font-size: 24px; }
+.overview { font-size: 14px; font-variant-numeric: tabular-nums; }
+header, .summary, .types li { display:flex; align-items:center; flex-wrap:wrap; gap: 8px 20px; }
+header { margin-bottom: 16px; }
+h1,h2 { margin:0 auto 0 0; font-family:'Songti SC',SimSun,serif; }
+h1 { font-size:34px; }
+h2 { font-size:23px; }
+time, details, .types span { color:var(--muted); }
+button, summary { color:var(--accent); background:none; border:0; padding:8px 0; cursor:pointer; }
+button:hover, a:hover { text-decoration:underline; text-underline-offset:4px; }
+[role=alert] { color:var(--error); }
+.summary { gap:8px 5vw; border-block:1px solid var(--line); padding:16px 0; }
+strong { margin:0 6px; font: 40px Georgia,serif; }
+.charts { display:grid; grid-template-columns: 1.45fr 1fr; gap:32px 5vw; margin:30px 0; }
+section { min-width:0; }
+.fields { grid-column:2; grid-row:1 / 3; }
+input { padding:10px; width:100%; background:transparent; border:1px solid var(--accent); margin-bottom:10px; }
+ol,ul { padding:0; margin:0; list-style:none; }
+.expanded { max-height:480px; overflow:auto; }
+.fields a { display:grid; grid-template-columns:1fr auto; gap:8px 14px; padding:10px 0; overflow-wrap:anywhere; }
+.fields i { grid-column:1 / -1; background:var(--accent); height:3px; }
+.types li { justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); }
+.readout { color:var(--accent); margin:0 0 10px; }
+.readout b { font:26px Georgia,serif; }
+.viewport { overflow-x:auto; }
+.plot.history a { min-width:24px; }
+.plot { display:flex; height:200px; margin:0 0 32px; border-bottom:1px solid var(--line); }
+.plot a { display:flex; position:relative; align-items:flex-end; flex:1; min-width:0; }
+.plot i { width:80%; max-width:50px; margin:auto auto 0; background:var(--ink); min-height:1px; }
+.plot .active i { background:var(--accent); }
+.plot span { position:absolute; top:calc(100% + 6px); left:50%; transform:translateX(-50%); color:var(--muted); }
+.plot a:first-child span { left:0; transform:none; }
+.plot a:last-child:not(:first-child) span { left:auto; right:0; transform:none; }
+@media(max-width:800px) {
+  .charts { display:flex; flex-direction:column; }
+  h1 { width:100%; font-size:28px; }
+  header { gap:4px 10px; }
+  .summary { justify-content:space-between; }
+  strong { font-size:26px; margin:0; }
+  .plot { height:150px; }
 }
 </style>

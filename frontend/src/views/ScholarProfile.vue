@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import SavePaper from '../components/SavePaper.vue'
+import { paperEntry, personal, library, follow, myPortals } from '../library'
 import ScholarNetwork from '../components/ScholarNetwork.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { get, typeNames, type PublicScholar } from '../api'
-import { auth, type PortalGrant } from '../auth'
+import { typeNames, type PublicScholar } from '../api'
 import { accessNames, publicUrl, searchQuery } from '../research'
 
 const props = defineProps<{ person: PublicScholar }>()
@@ -19,42 +20,51 @@ function selectKind(value: string) {
 const detailQuery = computed(() => ({
   ...searchQuery(route.query), from: props.person.id, portal_type: kind.value || undefined,
 }))
-const authorized = ref(false)
+const authorized = computed(() => myPortals.value?.some(p => p.id === props.person.portal_id))
+const following = computed(() => library.value.following.some(row => row.id === props.person.id))
 const categories = computed(() => Object.entries(typeNames).map(([key, label]) => ({
   key, label, count: props.person.items.filter(item => item.achievement_type === key).length,
 })))
 const results = computed(() => props.person.items.filter(item => !kind.value || item.achievement_type === kind.value))
-onMounted(async () => {
-  if (!props.person.claimed || auth.session?.account.role !== 'SCHOLAR') return
-  try {
-    const { items } = await get<{ items: PortalGrant[] }>('/me/portals')
-    authorized.value = items.some(portal => portal.id === props.person.portal_id)
-  } catch { /* 授权读取失败时保留公开内容，隐藏维护入口。 */ }
-})
 </script>
 
 <template>
   <header class="scholar-banner fresco">
-    <div class="monogram" aria-hidden="true">{{ Array.from(person.name)[0] }}</div>
+    <img v-if="person.profile?.avatar" :src="person.profile.avatar" class="monogram portrait" alt="学者头像">
+    <div v-else class="monogram" aria-hidden="true">{{ Array.from(person.name)[0] }}</div>
     <div>
-      <div class="kicker">学者门户</div>
       <h1>{{ person.name }}</h1>
+      <p v-if="person.profile">{{ [person.profile.organization, person.profile.position].filter(Boolean).join(' · ') }}</p>
       <div class="profile-links">
-        <span>{{ person.claimed ? '已认领' : '未认领' }}</span>
+        <span v-if="!person.profile">{{ person.claimed ? '已认领' : '未认领' }}</span>
         <a v-if="publicUrl(person.homepage_url)" :href="publicUrl(person.homepage_url)"
           target="_blank" rel="noopener noreferrer">个人主页 ↗</a>
       </div>
     </div>
+    <button v-if="personal && authorized === false" class="follow" :aria-pressed="following"
+      @click="follow(person.id,person.name)">{{ following ? '取消关注' : '关注学者' }}</button>
     <RouterLink v-if="!person.claimed" :to="'/scholars/' + person.id + '/claim'" class="secondary-button">认领此门户</RouterLink>
-    <RouterLink v-else-if="authorized" :to="'/account/portals/' + person.portal_id" class="secondary-button">维护门户</RouterLink>
+    <RouterLink v-else-if="authorized" :to="'/account/portals/' + person.portal_id" class="secondary-button">编辑个人资料</RouterLink>
   </header>
+  <section v-if="person.profile" class="about">
+    <div>
+      <h2>个人简介</h2>
+      <p class="bio-text">{{ person.public_bio || '暂无公开简介' }}</p>
+      <p v-if="person.interests.length" class="topics">{{ person.interests.join('　/　') }}</p>
+    </div>
+    <div v-if="person.profile.showContact && (person.profile.email || person.profile.phone)">
+      <h2>联系方式</h2>
+      <a v-if="person.profile.email" :href="'mailto:' + person.profile.email">{{ person.profile.email }}</a>
+      <p v-if="person.profile.phone">{{ person.profile.phone }}</p>
+    </div>
+  </section>
   <ScholarNetwork :key="person.id" :id="person.id" />
   <div class="category-strip" role="group" aria-label="按成果类型筛选">
     <button :aria-pressed="!kind" @click="selectKind('')"><b>{{ person.items.length }}</b>公开成果</button>
     <button v-for="entry in categories" :key="entry.key" :aria-pressed="kind === entry.key"
       @click="selectKind(entry.key)"><b>{{ entry.count }}</b>{{ entry.label }}</button>
   </div>
-  <div class="record-grid">
+  <div :class="{ 'record-grid': !person.profile }">
     <section aria-label="学者成果">
       <h2 class="list-title">{{ typeNames[kind] ?? '全部成果' }}</h2>
       <article v-for="item in results" :key="item.id" class="result-card">
@@ -62,12 +72,13 @@ onMounted(async () => {
           <span class="type-label">{{ typeNames[item.achievement_type] }}</span>
           <span>{{ item.year ?? '年份未知' }}</span><span>{{ accessNames[item.open_access_status] }}</span>
           <span v-if="item.synthetic">模拟数据</span>
+          <SavePaper :entry="paperEntry(item)" />
         </div>
         <h2><RouterLink :to="{ name: 'detail', params: { id: item.id }, query: detailQuery }">{{ item.title }}</RouterLink></h2>
       </article>
       <p v-if="!results.length" class="empty" role="status">暂无{{ kind ? '该类型的' : '' }}公开成果</p>
     </section>
-    <aside class="provenance">
+    <aside v-if="!person.profile" class="provenance">
       <h2>学者简介</h2>
       <p class="bio-text">{{ person.public_bio || '暂无公开简介' }}</p>
       <h2>研究兴趣</h2>
@@ -78,3 +89,13 @@ onMounted(async () => {
     </aside>
   </div>
 </template>
+
+<style scoped>
+.portrait { border-radius:50%; object-fit:cover; }
+.about { display:flex; flex-wrap:wrap; gap:24px 60px; margin:30px 0; }
+.about > div:first-child { flex:2 1 460px; }
+.about > div + div { flex:1 1 240px; }
+.about h2 { margin-bottom:10px; }
+.about a, .topics { color:var(--accent); }
+.about .topics { margin-top:12px; }
+</style>

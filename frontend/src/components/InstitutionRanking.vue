@@ -28,7 +28,7 @@ async function load() {
 <template>
   <section aria-labelledby="org-title" class="ranking">
     <h2 id="org-title">机构成果排名</h2>
-    <p>全时段公开成果，排除模拟数据。仅统计有效署名机构，同一成果在每家机构只计一次，按数量并列，最多展示 20 家。</p>
+    <details><summary>排名规则</summary>全时段公开成果，排除模拟数据。仅统计有效署名机构，同一成果在每家机构只计一次，按数量并列，最多展示 20 家。</details>
     <button :disabled="busy" @click="load">{{ busy ? '统计中…' : data ? '刷新排名' : '查看排名' }}</button>
     <p v-if="failed" role="alert">机构排名加载失败，请重试。</p>
     <div v-if="data" aria-live="polite">
@@ -45,9 +45,12 @@ async function load() {
 </template>
 
 <style scoped>
-.ranking { margin-block: 1.5rem; padding: 1.2rem; background: #fffdf7; border-top: 3px solid #3d4935; }
-h2 { margin: 0; font-size: 1.25rem; }
-button { padding: .6rem 1rem; background: #3d4935; color: white; border: 0; cursor: pointer; }
+.ranking { margin-block: 1.5rem; padding: 20px 0; border-top: 1px solid var(--accent); display:grid; grid-template-columns:1fr auto; gap:10px; }
+.ranking > button { grid-column:2; grid-row:1; }
+.ranking > :is(details,p,div) { grid-column:1/-1; }
+summary { cursor:pointer; color:var(--muted); }
+h2 { margin: 0; font: bold 22px 'Songti SC',serif; }
+button { padding: .6rem 1rem; background: var(--ink); color: white; border: 0; cursor: pointer; }
 ol { padding: 0; }
 li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid #dedacb; overflow-wrap: anywhere; }
 </style>

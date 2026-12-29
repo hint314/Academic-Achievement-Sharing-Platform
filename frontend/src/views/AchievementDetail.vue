@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SavePaper from '../components/SavePaper.vue'
+import { paperEntry } from '../library'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { detailNames, typeNames, type Detail } from '../api'
@@ -51,9 +53,9 @@ async function copyCitation() {
         <span>{{ detail.year ?? '年份未知' }}</span>
         <span>{{ accessNames[detail.open_access_status] }}</span>
         <span v-if="detail.synthetic">模拟数据</span>
+          <SavePaper :entry="paperEntry(detail)" />
       </div>
       <h1>{{ detail.title }}</h1>
-      <p v-if="detail.authors.length" class="author-hint">关联学者 · 点击姓名查看门户</p>
       <div class="author-list" aria-label="关联学者">
         <RouterLink v-for="author in detail.authors" :key="author.id"
           :to="{ name: 'scholar', params: { id: author.id }, query: { ...searchQuery(route.query), from: detail.id } }">
@@ -66,7 +68,7 @@ async function copyCitation() {
           查看来源（{{ sources.length }}）<span aria-hidden="true">↓</span>
         </button>
         <span>公开版本 <b>v{{ detail.version }}</b></span>
-        <span>数据更新时间 <time :datetime="detail.updated_at">{{ updated(detail.updated_at) }}</time></span>
+        <span>更新于 <time :datetime="detail.updated_at">{{ updated(detail.updated_at) }}</time></span>
       </div>
       <section v-if="detail.abstract">
         <h2>摘要</h2>
@@ -78,7 +80,9 @@ async function copyCitation() {
           <template v-if="detail.fields?.length"><dt>研究领域</dt><dd>{{ detail.fields.join('、') }}</dd></template>
           <dt>成果编号</dt><dd>{{ detail.id }}</dd>
           <template v-for="field in fields" :key="field.key">
-            <dt>{{ field.label }}</dt><dd>{{ field.text }}</dd>
+            <dt>{{ field.label }}</dt><dd><a v-if="field.key === 'doi' && /^10\.\d+\//.test(field.text)" class="doi"
+              :href="'https://doi.org/' + encodeURI(field.text)" target="_blank" rel="noopener noreferrer">{{ field.text }} ↗</a>
+              <template v-else>{{ field.text }}</template></dd>
           </template>
         </dl>
       </section>

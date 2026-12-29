@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { visit, paperEntry, personal } from '../library'
 import { searchQuery } from '../research'
 import { ApiError, get, type Detail, type PublicScholar } from '../api'
 import AchievementDetail from './AchievementDetail.vue'
@@ -31,10 +32,13 @@ watch([() => route.name, () => route.params.id, retry], async ([name, id], _, on
   try {
     if (name === 'detail') {
       const data = await get<Detail>('/achievements/' + id)
-      if (current) detail.value = data
+      if (current) { detail.value = data; visit(paperEntry(data)) }
     } else if (name === 'scholar') {
       const data = await get<PublicScholar>('/scholars/' + id)
-      if (current) person.value = data
+      if (current) {
+        person.value = data
+        visit({ id:data.id, kind:'scholar', title:data.name, time:Date.now() })
+      }
     }
   } catch (e) {
     if (current) error.value = e instanceof ApiError && e.status === 404
@@ -45,8 +49,9 @@ watch([() => route.name, () => route.params.id, retry], async ([name, id], _, on
 
 <template>
   <div class="research">
-    <div role="navigation" aria-label="页面路径" class="trail" :class="{ fresco: route.name === 'detail' }">
-      <RouterLink :to="search" aria-label="返回成果发现"><span aria-hidden="true">‹</span> 返回检索</RouterLink>
+    <div role="navigation" aria-label="页面路径" class="trail">
+      <RouterLink v-if="personal && route.query.library" :to="{name:'account',query:{tab:route.query.library}}">‹ 返回我的书房</RouterLink>
+      <RouterLink v-else :to="search" aria-label="返回成果发现"><span aria-hidden="true">‹</span> 返回检索</RouterLink>
       <template v-if="previous">
         <span aria-hidden="true">/</span>
         <RouterLink :to="previous">{{ previous.name === 'detail' ? '返回成果详情' : '返回学者门户' }}</RouterLink>

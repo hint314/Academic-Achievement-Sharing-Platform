@@ -15,13 +15,13 @@ export function updated(value: string) {
 }
 
 export const accessNames: Record<string, string> = {
-  OPEN: '开放获取', CLOSED: '非开放获取', UNKNOWN: '开放状态未知',
+  OPEN: '可免费阅读全文', CLOSED: '可能需要订阅', UNKNOWN: '免费情况未知',
 }
 
 // 查询条件可包含重复的领域编号。只在公开页面之间传递检索页支持的参数。
 export function searchQuery(query: LocationQuery) {
   const filters: LocationQuery = {}
-  for (const key of ['q', 'include_secondary', 'institution', 'source', 'achievement_type', 'field_id', 'year', 'open_access', 'sort', 'page']) {
+  for (const key of ['finder', 'scholar_q', 'scholar_page', 'scholar_org', 'scholar_field', 'q', 'include_secondary', 'institution', 'source', 'achievement_type', 'field_id', 'year', 'year_from', 'year_to', 'open_access', 'sort', 'page']) {
     if (query[key] !== undefined) filters[key] = query[key]
   }
   return filters

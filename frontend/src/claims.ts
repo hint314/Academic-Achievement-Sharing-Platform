@@ -16,6 +16,7 @@ export interface ClaimDetail extends ClaimSummary {
   review_history?: { action: string; reason: string; internal_note: string; created_at: string; version: string }[]
 }
 export interface EditablePortal {
+  profile?: import('./api').ProfileExtras
   id: string; scholar_id: string; name: string; public: boolean; public_bio: string | null
   version: string; research_interests: string[]; homepage_url: string | null
 }
