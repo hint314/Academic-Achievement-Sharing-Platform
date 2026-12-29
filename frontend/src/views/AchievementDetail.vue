@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FullTextPanel from '../components/FullTextPanel.vue'
 import AiReading from '../components/AiReading.vue'
 import SavePaper from '../components/SavePaper.vue'
 import { paperEntry } from '../library'
@@ -72,6 +73,7 @@ async function copyCitation() {
         <span>公开版本 <b>v{{ detail.version }}</b></span>
         <span>更新于 <time :datetime="detail.updated_at">{{ updated(detail.updated_at) }}</time></span>
       </div>
+      <FullTextPanel v-if="detail.achievement_type === 'paper'" :key="detail.id" :detail="detail" />
       <AiReading v-if="detail.achievement_type === 'paper'" :key="detail.id" :id="detail.id" :has-abstract="!!detail.abstract?.trim()" />
       <section v-if="detail.abstract">
         <h2>摘要</h2>

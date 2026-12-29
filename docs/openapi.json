@@ -481,6 +481,37 @@
         "title": "ApiError",
         "type": "object"
       },
+      "Article": {
+        "properties": {
+          "sections": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sections",
+          "source"
+        ],
+        "title": "Article",
+        "type": "object"
+      },
       "AuditEntry": {
         "properties": {
           "action": {
@@ -1491,6 +1522,55 @@
           }
         },
         "title": "Filters",
+        "type": "object"
+      },
+      "FullText": {
+        "properties": {
+          "html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "pdf": {
+            "title": "Pdf",
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "pdf",
+          "source",
+          "html",
+          "license"
+        ],
+        "title": "FullText",
         "type": "object"
       },
       "Health": {
@@ -3527,6 +3607,193 @@
           }
         },
         "summary": "查看成果与来源",
+        "x-access": "公开"
+      }
+    },
+    "/api/achievements/{paper_id}/fulltext": {
+      "get": {
+        "operationId": "availability_api_achievements__paper_id__fulltext_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "title": "Paper Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FullText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "外部服务暂不可用"
+          }
+        },
+        "summary": "查找开放全文",
+        "x-access": "公开"
+      }
+    },
+    "/api/achievements/{paper_id}/fulltext/article": {
+      "get": {
+        "operationId": "article_api_achievements__paper_id__fulltext_article_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "title": "Paper Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Article"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "外部服务暂不可用"
+          }
+        },
+        "summary": "读取开放正文段落",
+        "x-access": "公开"
+      }
+    },
+    "/api/achievements/{paper_id}/fulltext/pdf": {
+      "get": {
+        "operationId": "download_api_achievements__paper_id__fulltext_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "title": "Paper Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "已验证的开放 PDF，最大 24 MiB"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "外部服务暂不可用"
+          }
+        },
+        "summary": "获取开放 PDF",
         "x-access": "公开"
       }
     },
@@ -7370,7 +7637,7 @@
                 }
               }
             },
-            "description": "模型服务不可用"
+            "description": "外部服务暂不可用"
           }
         },
         "summary": "解读公开论文",
@@ -7476,7 +7743,7 @@
                 }
               }
             },
-            "description": "模型服务不可用"
+            "description": "外部服务暂不可用"
           }
         },
         "summary": "将自然语言转换为成果筛选条件",
