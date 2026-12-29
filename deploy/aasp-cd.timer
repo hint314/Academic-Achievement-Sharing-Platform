@@ -1,0 +1,10 @@
+[Unit]
+Description=Check AASP main after CI
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=aasp-cd.service
+
+[Install]
+WantedBy=timers.target
