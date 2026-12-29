@@ -1448,6 +1448,53 @@
         "title": "IdentityDecision",
         "type": "object"
       },
+      "InstitutionGraph": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/InstitutionGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "scope"
+        ],
+        "title": "InstitutionGraph",
+        "type": "object"
+      },
+      "InstitutionGroup": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "works": {
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            },
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "works"
+        ],
+        "title": "InstitutionGroup",
+        "type": "object"
+      },
       "InstitutionRank": {
         "properties": {
           "count": {
@@ -1883,6 +1930,36 @@
           "page_size"
         ],
         "title": "Page[Ticket]",
+        "type": "object"
+      },
+      "Paper": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "year"
+        ],
+        "title": "Paper",
         "type": "object"
       },
       "Parameters": {
@@ -8021,6 +8098,56 @@
         },
         "summary": "提交门户展示变更或成果线索",
         "x-access": "已认领学者"
+      }
+    },
+    "/api/relations/institutions/{institution_id}": {
+      "get": {
+        "operationId": "institution_relations_api_relations_institutions__institution_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "institution_id",
+            "required": true,
+            "schema": {
+              "title": "Institution Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstitutionGraph"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          }
+        },
+        "summary": "机构共同署名的公开论文",
+        "x-access": "公开"
       }
     },
     "/api/scholars": {

@@ -54,6 +54,7 @@ async function copyCitation() {
         <span>{{ accessNames[detail.open_access_status] }}</span>
         <span v-if="detail.synthetic">模拟数据</span>
           <SavePaper :entry="paperEntry(detail)" />
+        <RouterLink v-if="detail.achievement_type === 'paper' && !detail.synthetic" :to="{name:'graph',query:{mode:'paper',id:detail.id}}">论文关联图谱 ↗</RouterLink>
       </div>
       <h1>{{ detail.title }}</h1>
       <div class="author-list" aria-label="关联学者">

@@ -18,6 +18,8 @@ const router = createRouter({
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
     { path: '/scholars/:id', name: 'scholar', component: ResearchView },
     { path: '/scholars/:id/claim', name: 'claim-create', component: () => import('../views/ClaimCreateView.vue'), meta: { requiresAuth: true } },
+    { path: '/graph', name: 'graph', component: () => import('../views/GraphView.vue') },
+    { path: '/examples/cooperation', component: () => import('../components/SampleRelations.vue') },
     { path: '/overview', name: 'overview', component: () => import('../views/OverviewView.vue') },
     { path: '/login', name: 'login', component: () => import('../views/AuthView.vue') },
     { path: '/register', name: 'register', component: () => import('../views/AuthView.vue') },

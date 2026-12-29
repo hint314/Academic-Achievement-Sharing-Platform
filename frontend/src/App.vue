@@ -9,7 +9,7 @@ import './style.css'
 const router = useRouter()
 const route = useRoute()
 const signing = computed(() => route.name === 'login' || route.name === 'register')
-const returnQuery = computed(() => route.name === 'detail' || route.name === 'scholar' || route.name === 'overview' || Object.keys(route.query).length
+const returnQuery = computed(() => route.name === 'detail' || route.name === 'scholar' || route.name === 'overview' || route.name === 'graph' || Object.keys(route.query).length
   ? { next:route.fullPath } : {})
 const viewingRecord = computed(() => route.name === 'detail' || route.name === 'scholar')
 const discovery = computed(() => viewingRecord.value ? { name: 'search', query: searchQuery(route.query) } : '/')
@@ -36,6 +36,7 @@ async function logout() {
     <nav v-else aria-label="主导航">
       <RouterLink to="/welcome">首页</RouterLink>
       <RouterLink :to="discovery" :class="{ current: viewingRecord }">成果发现</RouterLink>
+      <RouterLink to="/graph">关系图谱</RouterLink>
       <RouterLink to="/overview">数据概览</RouterLink>
       <RouterLink v-if="personal" to="/account">我的书房</RouterLink>
       <RouterLink v-if="myPortals?.length === 1 && myPortals[0]?.public" :to="'/scholars/' + myPortals[0].scholar_id">我的主页</RouterLink>

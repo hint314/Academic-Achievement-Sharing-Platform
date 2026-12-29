@@ -36,6 +36,7 @@ const results = computed(() => props.person.items.filter(item => !kind.value || 
       <h1>{{ person.name }}</h1>
       <p v-if="person.profile">{{ [person.profile.organization, person.profile.position].filter(Boolean).join(' · ') }}</p>
       <div class="profile-links">
+        <RouterLink :to="{name:'graph',query:{mode:'scholar',id:person.id}}">学者合作图谱 ↗</RouterLink>
         <span v-if="!person.profile">{{ person.claimed ? '已认领' : '未认领' }}</span>
         <a v-if="publicUrl(person.homepage_url)" :href="publicUrl(person.homepage_url)"
           target="_blank" rel="noopener noreferrer">个人主页 ↗</a>

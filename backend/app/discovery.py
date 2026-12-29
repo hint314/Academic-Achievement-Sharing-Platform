@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import distinct, func, select
 
 from . import contracts as c
+from .institution_graph import InstitutionGraph, institution_graph
 from .db import connection, tables
 from .search import institution_hits
 from .scholar_directory import ScholarHit, contributions, matching_people, summaries
@@ -80,6 +81,14 @@ def institution_query(t, public_condition, *, reader=None):
 
 def discovery_router(public_condition):
     router = APIRouter()
+
+    @router.get('/api/relations/institutions/{institution_id}', summary='机构共同署名的公开论文',
+                **c.contract(InstitutionGraph, 404, 422))
+    def institution_relations(institution_id: int, db=Depends(connection)):
+        if not 0 < institution_id < 2**64:
+            raise HTTPException(404, '未找到公开机构')
+        db.execution_options(isolation_level='REPEATABLE READ')
+        return institution_graph(db, tables(), public_condition, institution_id)
 
     @router.get('/api/statistics/institutions', summary='公开非模拟成果的署名机构排名', **c.contract(Ranking))
     def institutions(db=Depends(connection)):

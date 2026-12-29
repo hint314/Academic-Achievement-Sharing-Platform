@@ -10,7 +10,7 @@
 | FR-19～23 认领 | [claims.py](../backend/app/claims.py)、[claims.ts](../frontend/src/claims.ts) | [认领回归](../backend/tests/test_claims.py)、[浏览器流程](../frontend/tests/claims.spec.ts) | 持续验证并发、隐私和授权 |
 | FR-24～26 含 25a 门户 | [auth.py](../backend/app/auth.py)、claims.edit_portal | [账号回归](../backend/tests/test_accounts.py)、认领回归 | 机构、领域标签与跨来源争议处理 |
 | FR-27～30 检索 | [search.py](../backend/app/search.py)、[搜索页](../frontend/src/views/SearchView.vue) | [检索接口测试](../backend/tests/test_achievement_search.py)、[检索浏览器测试](../frontend/tests/achievement-search.spec.ts) | 分面、相关性评估 |
-| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[论文合著图](p08-cooperation.md) | [统计快照](../backend/tests/test_statistics_v2.py)、[取样可见性](../backend/tests/test_cooperation.py)、[合著边权](../frontend/tests/cooperation.spec.ts) | 概览按公开论文取样，保留独立的固定撤权样例。[机构排名与学者网络](../backend/app/discovery.py)沿用各自的统计条件 |
+| FR-31～33 统计与创新 | [公开统计](../backend/app/statistics.py)、[论文合著图](p08-cooperation.md) | [统计快照](../backend/tests/test_statistics_v2.py)、[取样可见性](../backend/tests/test_cooperation.py)、[合著边权](../frontend/tests/cooperation.spec.ts) | [学术关系图谱](p08-cooperation.md#学术关系图谱)独立展示论文、学者和机构关系。原取样和撤权样例移至 `/examples/cooperation`。[机构排名与学者网络](../backend/app/discovery.py)沿用各自的统计条件 |
 | FR-34～36 审计监控 | auth.audit、claims.audit、audit_log、audit_query.py、audit_summary.py | [管理员审计查询](p01-integration.md#二阶段管理员审计查询)支持分页、时间、操作者和结果筛选，[只读命令](p01-integration.md#三阶段审计汇总)按时间窗口汇总操作与结果，认领回归覆盖审计失败回滚 | 持续监控与正式库授权证据待补。[隔离库日志保护](p03-p0.md)已验证 |
 
 本阶段按[四天手册](parallel.md)交付。下文远期规划保留为课程需求追踪。

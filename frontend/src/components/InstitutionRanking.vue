@@ -37,7 +37,7 @@ async function load() {
       <p v-else-if="data.sample_size < 30">样本有限，排名仅供参考。</p>
       <ol>
         <li v-for="row in data.items" :key="row.id">
-          <span>第 {{ row.rank }} 名</span><span>{{ row.name }}</span><b>{{ row.count }} 项</b>
+          <span>第 {{ row.rank }} 名</span><RouterLink :to="{name:'graph', query:{mode:'institution', id:row.id}}">{{ row.name }} ↗</RouterLink><b>{{ row.count }} 项</b>
         </li>
       </ol>
     </div>

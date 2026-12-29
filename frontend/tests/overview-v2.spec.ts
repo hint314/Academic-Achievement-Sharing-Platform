@@ -26,6 +26,9 @@ for (const width of [1366, 390]) {
       definition: '仅公开成果', generated_at: '2026-12-15T08:00:00Z',
     } }))
     await page.goto('/overview')
+    await expect(page.getByText('暂无符合公开条件的成果。')).toBeVisible()
+    await expect(page.getByText(/固定样例|论文合著图/)).toHaveCount(0)
+    await page.goto('/examples/cooperation')
     const demo = page.getByRole('region', { name: /固定样例/ })
     const school = demo.getByRole('listitem').filter({ hasText: '松林大学' })
     await expect(school).toContainText('3 项')
@@ -35,7 +38,6 @@ for (const width of [1366, 390]) {
     await expect(demo.locator('line')).toHaveCount(3)
     await expect(demo).not.toContainText('丙与甲')
     await expect(demo).toContainText('样例中可见成果 3 项')
-    await expect(page.getByText('暂无符合公开条件的成果。')).toBeVisible()
     await demo.getByRole('button', { name: /恢复/ }).click()
     await expect(demo.locator('line')).toHaveCount(5)
     await expect(school).toContainText('3 项')

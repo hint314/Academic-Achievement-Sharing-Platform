@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import InstitutionRanking from '../components/InstitutionRanking.vue'
-import SampleRelations from '../components/SampleRelations.vue'
 import { get, typeNames, type Statistics } from '../api'
 
 const stats = ref<Statistics>()
@@ -130,7 +129,6 @@ function showYear(index: number) {
       <details><summary>统计口径</summary>{{ stats.definition }}</details>
     </template>
     <InstitutionRanking v-if="stats" />
-    <SampleRelations />
   </article>
 </template>
 
