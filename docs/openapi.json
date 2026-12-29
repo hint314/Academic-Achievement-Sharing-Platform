@@ -1823,11 +1823,11 @@
         "title": "Page[ClaimSummary]",
         "type": "object"
       },
-      "Page_ScholarCount_": {
+      "Page_ScholarHit_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ScholarCount"
+              "$ref": "#/components/schemas/ScholarHit"
             },
             "title": "Items",
             "type": "array"
@@ -1851,7 +1851,7 @@
           "page",
           "page_size"
         ],
-        "title": "Page[ScholarCount]",
+        "title": "Page[ScholarHit]",
         "type": "object"
       },
       "Page_Ticket_": {
@@ -2605,6 +2605,56 @@
         "title": "ScholarCount",
         "type": "object"
       },
+      "ScholarHit": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "institutions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Institutions",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkExample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count",
+          "institutions",
+          "fields",
+          "work"
+        ],
+        "title": "ScholarHit",
+        "type": "object"
+      },
       "Session": {
         "properties": {
           "account": {
@@ -2950,6 +3000,41 @@
           "reason"
         ],
         "title": "UndoSource",
+        "type": "object"
+      },
+      "WorkExample": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "year",
+          "synthetic"
+        ],
+        "title": "WorkExample",
         "type": "object"
       },
       "YearCount": {
@@ -7822,10 +7907,10 @@
           {
             "in": "query",
             "name": "q",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
               "maxLength": 100,
-              "minLength": 1,
               "title": "Q",
               "type": "string"
             }
@@ -7841,6 +7926,28 @@
               "title": "Page",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "institution",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 255,
+              "title": "Institution",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 255,
+              "title": "Field",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7848,7 +7955,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_ScholarCount_"
+                  "$ref": "#/components/schemas/Page_ScholarHit_"
                 }
               }
             },
@@ -7865,7 +7972,7 @@
             "description": "参数校验失败"
           }
         },
-        "summary": "检索有公开成果的学者",
+        "summary": "按姓名、本人署名机构和研究领域检索学者",
         "x-access": "公开"
       }
     },

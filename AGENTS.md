@@ -59,3 +59,5 @@
 ## 统计快照
 
 统计分组与可选版本校验见 [统计快照隔离实验](docs/specs.md#统计快照隔离实验)。常规迁移不变。触发器脚本仅供隔离测试，勿接入启动、部署或采集流程。
+
+学者列表条件及推荐规则见 [学者目录与同名消歧](docs/specs.md#学者目录与同名消歧)。变动后核对 test_scholar_directory.py、test_discovery_refresh.py、discovery-tools.spec.ts 与接口快照。

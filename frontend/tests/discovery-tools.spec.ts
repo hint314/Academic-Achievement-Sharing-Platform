@@ -53,3 +53,29 @@ test('找学者沿用输入，门户返回保留页码，切换回成果恢复�
   await expect(page.getByLabel('数据来源')).toHaveValue('OpenAlex')
   await expect(page.getByText('第 2 页')).toBeVisible()
 })
+
+for (const width of [390,1440]) {
+  test('正式学者接口按机构与领域组合检索并保留条件 ' + width, async ({page}) => {
+    await page.setViewportSize({width,height:900})
+    await page.route('**/api/scholars?*', r => r.fulfill({json:{
+      items:[{id:'1',name:'陈晨',count:5,institutions:['明远大学'],fields:['人工智能'],
+        work:{id:'13',title:'学术图谱研究',year:2025,synthetic:false}}],total:1,page:1
+    }}))
+    await page.goto('/?finder=1')
+    await page.getByLabel('署名机构').fill('明远')
+    await page.getByLabel('研究领域').fill('人工智能')
+    const req = page.waitForRequest(r=>r.url().includes('/api/scholars?'))
+    await page.getByRole('button',{name:'应用筛选'}).click()
+    const params = new URL((await req).url()).searchParams
+    expect(params.get('institution')).toBe('明远')
+    expect(params.get('field')).toBe('人工智能')
+    await expect(page.locator('.identity')).toContainText('明远大学')
+    await expect(page.getByRole('link',{name:'学术图谱研究'})).toHaveAttribute('href',/achievements\/13.*scholar_field=/)
+    await page.reload()
+    await expect(page.getByLabel('署名机构')).toHaveValue('明远')
+    await page.getByRole('button',{name:'明远 ×'}).click()
+    await expect(page).not.toHaveURL(/scholar_org=/)
+    await expect(page.getByLabel('研究领域')).toHaveValue('人工智能')
+    expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy()
+  })
+}

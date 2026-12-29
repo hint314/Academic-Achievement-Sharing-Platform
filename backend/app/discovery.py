@@ -8,6 +8,7 @@ from sqlalchemy import distinct, func, select
 from . import contracts as c
 from .db import connection, tables
 from .search import institution_hits
+from .scholar_directory import ScholarHit, contributions, matching_people, summaries
 from .statistics import discovery_current
 
 
@@ -92,29 +93,32 @@ def discovery_router(public_condition):
         return dict(items=[dict(id=str(r.id), name=r.name, count=r.n, rank=r.position) for r in rows],
                     sample_size=rows[0].total if rows else 0, generated_at=datetime.now(timezone.utc))
 
-    @router.get('/api/scholars', summary='检索有公开成果的学者', **c.contract(c.Page[ScholarCount], 422))
-    def scholars(q: str = Query(min_length=1, max_length=100), page: int = Query(1, ge=1, le=10000),
+    @router.get('/api/scholars', summary='按姓名、本人署名机构和研究领域检索学者',
+                **c.contract(c.Page[ScholarHit], 422))
+    def scholars(q: str = Query('', max_length=100), page: int = Query(1, ge=1, le=10000),
+                 institution: str = Query('', max_length=255), field: str = Query('', max_length=255),
                  db=Depends(connection)):
-        if not q.strip():
-            raise HTTPException(422, '请输入学者姓名')
+        q, institution, field = q.strip(), institution.strip(), field.strip()
+        if not (q or institution or field):
+            raise HTTPException(422, '请输入学者姓名、署名机构或研究领域')
         t = tables()
         db.execution_options(isolation_level='REPEATABLE READ')
+        signed = contributions(t, public_condition, db)
         if discovery_current(db, t):
-            # 精确计数和分页共用同一个快照，避免窗口函数物化所有匹配姓名。
             people = t['discovery_scholar']
-            predicate = people.c.name.contains(q.strip(), autoescape=True)
-            total = db.scalar(select(func.count()).select_from(people).where(predicate))
-            rows = db.execute(select(people).where(predicate).order_by(
-                people.c.n.desc(), people.c.id).offset((page - 1) * 10).limit(10)).all()
+            query = select(people)
         else:
-            result = public_authors(t, public_condition, reader=db).where(
-                t['scholar'].c.name.contains(q.strip(), autoescape=True)).subquery()
-            rows = db.execute(select(result, func.count().over().label('total')).order_by(result.c.n.desc(), result.c.id)
-                              .offset((page - 1) * 10).limit(10)).all()
-            total = rows[0].total if rows else 0
-            if not rows and page > 1:
-                total = db.scalar(select(func.count()).select_from(result))
-        return dict(items=counts(rows), total=total, page=page, page_size=10)
+            people = t['scholar']
+            query = public_authors(t, public_condition, reader=db)
+        if q:
+            query = query.where(people.c.name.contains(q, autoescape=True))
+        query = matching_people(query, people, t, signed, institution, field)
+        result = query.subquery()
+        total = db.scalar(select(func.count()).select_from(result))
+        rows = db.execute(select(result).order_by(result.c.n.desc(), result.c.id)
+                          .offset((page - 1) * 10).limit(10)).all() if total else []
+        return dict(items=summaries(db, t, signed, rows, institution, field),
+                    total=total, page=page, page_size=10)
 
     @router.get('/api/scholars/{scholar_id}/network', summary='学者合作统计与双次以上合作边',
                 **c.contract(Network, 404, 422))
