@@ -65,3 +65,7 @@
 ## 发布控制
 
 变更 deploy 或 verify.yml 时核对工作流 Git blob、[审批和恢复步骤](deploy/README.md)，运行 python -B -m unittest discover -s deploy -v。保护暂停标记，合并、安装控制器、解冻和发布需要分别授权。
+
+## 千问辅助功能
+
+见 [千问辅助检索与解读](docs/specs.md#千问辅助检索与解读)。部署前按发布流程确认新增迁移 103_05，服务端环境变量使用 `DASHSCOPE_API_KEY`（北京），禁止写入前端或仓库。契约检查保留论文解读 200 的 text/event-stream 模型。测试使用隔离库运行 backend/tests/test_ai.py 和 frontend/tests/qwen.spec.ts，浏览器常规回归模拟模型响应，真实调用与回归分开。

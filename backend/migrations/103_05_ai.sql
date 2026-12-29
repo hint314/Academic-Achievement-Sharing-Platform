@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS ai_usage (
+    usage_day DATE NOT NULL,
+    scope_id BIGINT UNSIGNED NOT NULL COMMENT '0 表示全站，其余为账号编号',
+    calls INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (usage_day, scope_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ai_reading (
+    achievement_id BIGINT UNSIGNED PRIMARY KEY,
+    fingerprint CHAR(64) NOT NULL,
+    reading MEDIUMTEXT NOT NULL,
+    generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

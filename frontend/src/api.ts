@@ -50,7 +50,7 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function checked(path: string, options: RequestInit): Promise<Response> {
   const response = await fetch('/api' + path, { ...options, credentials: 'same-origin' })
   if (!response.ok) {
     let message = '请求失败，请确认本地服务已启动'
@@ -62,7 +62,11 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     if (response.status >= 500 && trace) message += '，请稍后重试。追踪号 ' + trace
     throw new ApiError(message, response.status)
   }
-  return response.json()
+  return response
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await checked(path, options)).json()
 }
 
 export function get<T>(path: string): Promise<T> { return request<T>(path) }
@@ -71,4 +75,30 @@ export function write<T>(path: string, body: unknown, csrf?: string, method = 'P
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-AASP-Client': 'web' }
   if (csrf) headers['X-CSRF-Token'] = csrf
   return request<T>(path, { method, headers, body: JSON.stringify(body) })
+}
+
+export async function readPaper(id: string, csrf: string, signal: AbortSignal,
+  onChunk: (text: string, cached: boolean) => void) {
+  const response = await checked('/me/ai/papers/' + id, {
+    method: 'POST', signal, headers: { 'X-AASP-Client': 'web', 'X-CSRF-Token': csrf },
+  })
+  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader()
+  if (!reader) throw new Error()
+  let buffer = ''
+  try {
+    while (true) {
+      const part = await reader.read()
+      if (part.done) throw new Error()
+      buffer += part.value
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue
+        const data = JSON.parse(line.slice(5))
+        if (data.error) throw new ApiError(data.error, 503)
+        if (data.done) return
+        if (data.text) onChunk(data.text, !!data.cached)
+      }
+    }
+  } finally { await reader.cancel() }
 }
