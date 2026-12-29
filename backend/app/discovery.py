@@ -112,11 +112,18 @@ def discovery_router(public_condition):
             query = public_authors(t, public_condition, reader=db)
         if q:
             query = query.where(people.c.name.contains(q, autoescape=True))
-        query = matching_people(query, people, t, signed, institution, field)
+        query = matching_people(db, query, people, t, signed, institution, field)
         result = query.subquery()
-        total = db.scalar(select(func.count()).select_from(result))
-        rows = db.execute(select(result).order_by(result.c.n.desc(), result.c.id)
-                          .offset((page - 1) * 10).limit(10)).all() if total else []
+        ordered = select(result).order_by(result.c.n.desc(), result.c.id).offset((page - 1) * 10).limit(10)
+        if institution or field:
+            # 条件查询只执行一次多表关联。越界页仍需返回真实总数。
+            rows = db.execute(ordered.add_columns(func.count().over().label('total'))).all()
+            total = rows[0].total if rows else 0
+            if not rows and page > 1:
+                total = db.scalar(select(func.count()).select_from(result))
+        else:
+            total = db.scalar(select(func.count()).select_from(result))
+            rows = db.execute(ordered).all() if total else []
         return dict(items=summaries(db, t, signed, rows, institution, field),
                     total=total, page=page, page_size=10)
 

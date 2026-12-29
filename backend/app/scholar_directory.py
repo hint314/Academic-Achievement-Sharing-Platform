@@ -38,11 +38,18 @@ def contributions(t, public_condition, db):
     return query
 
 
-def matching_people(query, person, t, signed, institution, field):
+def matched_ids(db, statement):
+    # 先解析维度名称，让 MySQL 能直接按机构、领域外键查询。宽泛关键词仍走完整子查询。
+    ids = db.scalars(statement.limit(513)).all()
+    return ids if len(ids) <= 512 else statement
+
+
+def matching_people(db, query, person, t, signed, institution, field):
     rel, link, org, work, topic = (t[k] for k in (
         'achievement_scholar', 'contribution_institution', 'institution', 'achievement', 'research_field'))
     if institution:
-        ids = select(org.c.id).where(org.c.active.is_(True), org.c.name.contains(institution, autoescape=True))
+        ids = matched_ids(db, select(org.c.id).where(
+            org.c.active.is_(True), org.c.name.contains(institution, autoescape=True)))
         # 两种署名存储独立查找，避免把合作者的单位算给本人。
         direct = signed.where(rel.c.institution_id.in_(ids))
         multiple = signed.join(link, link.c.contribution_id == rel.c.id).where(link.c.institution_id.in_(ids))
@@ -50,8 +57,10 @@ def matching_people(query, person, t, signed, institution, field):
         matched = direct.union(multiple).subquery()
         query = query.join(matched, matched.c.scholar_id == person.c.id)
     if field:
-        topics = select(topic.c.id).where(topic.c.name.contains(field, autoescape=True))
-        query = query.where(person.c.id.in_(signed.where(work.c.primary_field_id.in_(topics))))
+        topics = matched_ids(db, select(topic.c.id).where(topic.c.name.contains(field, autoescape=True)))
+        # 先按主领域索引缩小公开成果集，避免通过姓名逐人反查所有作品。
+        authors = signed.where(work.c.primary_field_id.in_(topics)).distinct().subquery()
+        query = query.join(authors, authors.c.scholar_id == person.c.id)
     return query
 
 

@@ -45,6 +45,8 @@ def test_same_names_across_pages(fresh_mysql, client, work):
     assert lookup(institution='West', field='Test')['total'] == 0
     hit = lookup(q='Fixture', institution='South', field='Eco')
     assert hit['total'] == 1
+    beyond = lookup(institution='South', field='Eco', page=2)
+    assert beyond['total'] == 1 and beyond['items'] == []
     person = hit['items'][0]
     assert person['institutions'] == ['South campus', 'West campus']
     assert person['work']['title'] == 'Directory paper 11'
