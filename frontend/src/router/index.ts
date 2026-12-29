@@ -16,6 +16,7 @@ const router = createRouter({
     { path: '/welcome', name: 'welcome', component: () => import('../views/WelcomeView.vue') },
     { path: '/', name: 'search', component: DiscoveryView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },
+    { path: '/achievements/:id/read', name: 'reader', component: () => import('../views/PaperReader.vue') },
     { path: '/scholars/:id', name: 'scholar', component: ResearchView },
     { path: '/scholars/:id/claim', name: 'claim-create', component: () => import('../views/ClaimCreateView.vue'), meta: { requiresAuth: true } },
     { path: '/graph', name: 'graph', component: () => import('../views/GraphView.vue') },

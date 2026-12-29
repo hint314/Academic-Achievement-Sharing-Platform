@@ -102,3 +102,15 @@ export async function readPaper(id: string, csrf: string, signal: AbortSignal,
     }
   } finally { await reader.cancel() }
 }
+
+export interface FullText {
+  pdf: boolean
+  source: string | null
+  html: string | null
+  license: string | null
+}
+export async function paperFile(path: string, signal: AbortSignal) {
+  const res = await checked(path + '/pdf', { signal })
+  if (!res.headers.get('content-type')?.includes('application/pdf')) throw new Error()
+  return res.blob()
+}
