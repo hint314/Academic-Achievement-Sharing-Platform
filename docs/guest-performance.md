@@ -91,3 +91,17 @@
 仅按单一类型查询最新成果时，使用公开条件筛选列表，在同一可重复读事务内校验发现页版本后汇总分类数量。快照缺失或失效时仍按实时条件计数。关键词、来源、机构、年份、领域和开放状态筛选沿用原路径。
 
 可选索引见 `backend/type_list_index.sql`，不加入自动迁移。先在独立库确认没有等价索引，核对锁等待和执行计划。在线算法不可用时停止，禁止改为复制整表。退回旧代码后索引仍兼容。若需要撤销执行计划变化，可先用 `ALTER TABLE achievement ALTER INDEX ix_type_latest INVISIBLE` 隐藏本次新增索引，再验证原查询。不会改动既有投影或业务行。
+
+## 发现页在线差量校正
+
+仅用于已存在完整版本保护、InnoDB 缓存及初始数据的 MySQL 实例。首次建表与初始化仍按独立实验库流程。不要将任务挂入 Web 请求、启动、采集或发布定时器。
+
+在 backend 目录运行 `python -B -m maintenance.discovery_reconcile`。默认只读，版本一致直接退出。版本不同会开两个只读一致性快照，顺序重算统计维度、机构排名与公开学者，用有序游标核对旧缓存。按低负载时段安排，单条 SELECT 上限 180 秒，完整扫描仍会消耗数据库资源。不得打印数据库凭据。仓库工具位于 backend/maintenance，不由应用导入。ECS 现有独立副本仍使用原模块入口，合并不会替换它或执行刷新，以下命令仅用于已有维护副本的只读预检。
+
+```bash
+sudo systemd-run --wait --pipe --collect --quiet --uid=aasp --working-directory=/opt/aasp/current/backend -p EnvironmentFile=/etc/aasp/service.env -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p ProtectHome=yes -p Nice=15 -p MemoryMax=512M -p CPUQuota=80% -p RuntimeMaxSec=720 /opt/aasp/venv/bin/python -B -c 'import app,runpy;app.__path__.insert(0,"/opt/aasp-cd/maintenance");runpy.run_module("app.discovery_reconcile",run_name="__main__")'
+```
+
+确认预检输出的代次、旧版、公开版与差异数量，取得该次修复授权后才可在命令尾部追加 `--apply EPOCH CACHED LIVE`，替换为三项十进制实值。执行时重新计算，不复用预检数据。写入范围仅限 discovery_state、discovery_scholar、discovery_rank、discovery_dimension，删除与插入合计上限 1000 行。超过上限、空结果、锁冲突、版本变化或重复键时停止。已有刷新工具仍只允许在停写的本机实验库使用，不要并行操作。
+
+写入使用 READ COMMITTED 短事务，独占刷新锁并锁定版本行，核对版本后再提交。并发业务提交若发生在最后检查之后，读端版本条件仍会使不一致的缓存失效。提交后重跑预检，检查两个版本一致，并以 REPEATABLE READ 验证 discovery_current、search_available、机构排名和分类列表。若再次落后，排查写入来源后重新预检，不得手工改版本。

@@ -69,3 +69,7 @@
 ## 千问辅助功能
 
 见 [千问辅助检索与解读](docs/specs.md#千问辅助检索与解读)。部署前按发布流程确认新增迁移 103_05，服务端环境变量使用 `DASHSCOPE_API_KEY`（北京），禁止写入前端或仓库。契约检查保留论文解读 200 的 text/event-stream 模型。测试使用隔离库运行 backend/tests/test_ai.py 和 frontend/tests/qwen.spec.ts，浏览器常规回归模拟模型响应，真实调用与回归分开。
+
+## 发现页快照维护
+
+发现页缓存失效见 [在线差量校正](docs/guest-performance.md#发现页在线差量校正)。先只读预检，修复操作单独核对版本和范围，不能直接调整版本。使用独立 MySQL 运行 tests/test_discovery_reconcile.py 和 tests/test_discovery_refresh.py。
