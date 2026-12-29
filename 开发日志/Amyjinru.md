@@ -59,3 +59,9 @@
 - 完整浏览器回归在仓库根目录启动。仓库的 `scripts/test-browser.py` 限 Windows，macOS 临时适配了进程启动与清理，沿用迁移、`seed_browser_data()`、独立端口和 Edge，设置 `VITE_COLLECTION_TASKS=true`，66/66 通过。完整回归启动时包含原有 5 项检索测试。新增 3 个宽度的场景及键盘处理改进后，单独复跑上述检索专项 8 项，两个结果有重叠。
 
 回退时执行 `git revert fbd9076`，复测旧的多领域链接、翻页及清空，无需数据迁移。
+
+## 2026-12-29 ｜ ECS 自动部署
+
+- 工程任务基于 `1d3903d`，分支 `ops/main-cd`。将 ECS 已安装的控制脚本、构建脚本和 systemd 单元纳入 `deploy/`，补充测试和运维说明。未改动前后端、CI 和数据库。
+- 本地运行 `python3 -B -m unittest discover -s deploy -v` 和 `bash -n deploy/build.sh`。10 项测试通过，脚本语法检查通过。4 个控制文件的 SHA-256 与安装版本一致。
+- ECS 已对 `dbedd1f` 完成隔离构建预演，首页与当时线上版本一致。定时器首次运行跳过同版本。新提交的实际切换待本次 PR 合并后核验，失败回滚只做了模拟测试。

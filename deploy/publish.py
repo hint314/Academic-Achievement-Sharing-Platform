@@ -1,0 +1,198 @@
+"""由 ECS 拉取主线。控制脚本独立安装，不从待发布版本加载。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from urllib.request import urlopen
+
+REPO = 'hint314/Academic-Achievement-Sharing-Platform'
+CI = 'actions/workflows/454662175'
+WORKFLOW = '151a50d3016d8dba489a143e13f1fb62d0cf88d7'
+ROOT = Path('/opt/aasp')
+CURRENT = ROOT / 'current'
+
+
+def api(path):
+    if os.environ.get('AASP_CD_USE_GH') == '1':
+        return json.loads(subprocess.check_output(
+            ['gh', 'api', f'repos/{REPO}/{path}'], timeout=30))
+    with urlopen(f'https://api.github.com/repos/{REPO}/{path}', timeout=20) as r:
+        return json.load(r)
+
+
+def eligible(sha):
+    runs = api(f'{CI}/runs?event=push&branch=main&head_sha={sha}&per_page=1')['workflow_runs']
+    if not runs:
+        return False
+    run = runs[0]
+    if (run['head_sha'], run['event'], run['head_branch'], run['conclusion'],
+            run['path']) != (sha, 'push', 'main', 'success', '.github/workflows/verify.yml'):
+        return False
+    return any(p['merged_at'] and p['merge_commit_sha'] == sha and
+               p['base']['ref'] == 'main' and p['base']['repo']['full_name'] == REPO
+               for p in api(f'commits/{sha}/pulls'))
+
+
+CACHE = Path('/var/lib/aasp-cd')
+CONTROL = Path('/opt/aasp-cd')
+USER = 'aasp-cd'
+
+
+def git(*args):
+    cmd = ['runuser', '-u', USER, '--', 'git', '-C', str(CACHE / 'source.git')]
+    return subprocess.check_output(cmd + list(args), text=True, timeout=240).strip()
+
+
+def validate(previous, sha):
+    git('merge-base', '--is-ancestor', previous, sha)
+    if git('rev-parse', sha + ':.github/workflows/verify.yml') != WORKFLOW:
+        raise RuntimeError('CI 配置已变化，需复核')
+    if git('diff', '--name-only', previous, sha, '--', 'backend/migrations',
+           'backend/requirements.txt'):
+        raise RuntimeError('需人工确认数据库迁移或依赖变更')
+
+
+def copy_tree(src, dst):
+    import shutil
+    if src.is_symlink() or not src.is_dir():
+        raise RuntimeError('发布目录无效')
+    dst.mkdir(mode=0o755)
+    for item in src.iterdir():
+        if item.is_symlink():
+            raise RuntimeError('不接受符号链接')
+        target = dst / item.name
+        if item.is_dir():
+            copy_tree(item, target)
+        elif item.is_file() and item.stat().st_nlink == 1:
+            shutil.copyfile(item, target)
+            target.chmod(0o755 if item.stat().st_mode & 0o111 else 0o644)
+        else:
+            raise RuntimeError('不接受特殊文件或硬链接')
+
+
+def build(sha, release):
+    import shutil
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        work = Path(tmp)
+        shutil.chown(work, USER, USER)
+        git('archive', '-o', str(work / 'source.tar'), sha, 'frontend', 'backend', 'scripts')
+        subprocess.run(['runuser', '-u', USER, '--', 'tar', '-xf', 'source.tar'],
+                       cwd=work, check=True)
+        for name in ('backend', 'scripts'):
+            copy_tree(work / name, release / name)
+        # 构建进程只允许写入临时工作区，不能修改正式版本和控制脚本。
+        subprocess.run(['systemd-run', '--wait', '--pipe', '--collect', '--quiet',
+                        '--uid=' + USER, '--working-directory=' + tmp,
+                        '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
+                        '-p', 'NoNewPrivileges=yes', '-p', 'PrivateTmp=yes',
+                        '-p', 'ReadWritePaths=' + tmp, '-p', 'MemoryMax=3G',
+                        '-p', 'CPUQuota=150%', '-p', 'RuntimeMaxSec=900',
+                        '/bin/bash', str(CONTROL / 'build.sh')], check=True)
+        if (work / 'frontend').is_symlink():
+            raise RuntimeError('构建目录被替换')
+        copy_tree(work / 'frontend/dist', release / 'web')
+        if not (release / 'web/index.html').stat().st_size:
+            raise RuntimeError('缺少前端入口')
+        (release / 'runtime').symlink_to('/var/lib/aasp/runtime')
+        release.chmod(0o755)
+
+
+def healthy(target):
+    with urlopen('http://127.0.0.1:8000/api/health', timeout=3) as r:
+        data = json.load(r)
+    with urlopen('http://127.0.0.1:8080/', timeout=3) as r:
+        page = r.read()
+    pid = subprocess.check_output(['systemctl', 'show', 'aasp-api', '-p', 'MainPID',
+                                   '--value'], text=True).strip()
+    return (data.get('status') == 'ok' and data.get('service') == 'AASP' and
+            page == (target / 'web/index.html').read_bytes() and
+            Path('/proc', pid, 'cwd').resolve() == target / 'backend')
+
+
+def activate(target):
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        link = Path(tmp) / 'current'
+        link.symlink_to(target)
+        os.replace(link, CURRENT)
+    subprocess.run(['systemctl', 'restart', 'aasp-api.service'], check=True, timeout=100)
+    for _ in range(15):
+        try:
+            if healthy(target):
+                return
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        time.sleep(2)
+    raise RuntimeError('前后端健康检查未通过')
+
+
+def switch(old, new):
+    try:
+        activate(new)
+    except Exception:
+        print('上线失败，尝试回退', old)
+        activate(old)
+        raise
+
+
+def publish(rehearse=False):
+    import fcntl
+    import shutil
+    lock = (CONTROL / 'lock').open('a')
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    old = CURRENT.resolve(strict=True)
+    if old.parent != ROOT / 'releases' or not re.fullmatch('[a-f0-9]{7,40}', old.name):
+        raise RuntimeError('现网目录不符合约定')
+    head = api('branches/main')['commit']['sha']
+    if not re.fullmatch('[0-9a-f]{40}', head):
+        raise RuntimeError('无效版本')
+    if not rehearse and head.startswith(old.name):
+        print('当前已是 main', head)
+        return
+    if not eligible(head):
+        print('等待合并记录和成功的主线 CI', head)
+        return
+    git('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
+        'refs/heads/main:refs/heads/main')
+    if git('rev-parse', 'refs/heads/main') != head:
+        raise RuntimeError('正在更新主线，稍后重试')
+    previous = git('rev-parse', '--verify', old.name + '^{commit}')
+    validate(previous, head)
+    if not healthy(old):
+        raise RuntimeError('现网检查未通过')
+    dest = old.parent / head
+    if not rehearse and dest.exists():
+        raise RuntimeError('已尝试该版本，请检查发布记录')
+    if shutil.disk_usage(ROOT).free < 5 * 1024**3:
+        raise RuntimeError('可用空间不足 5 GiB')
+    with tempfile.TemporaryDirectory(dir=old.parent) as tmp:
+        stage = Path(tmp) / 'release'
+        stage.mkdir()
+        build(head, stage)
+        if rehearse:
+            print('预演成功，未切换', head, '首页一致',
+                  (stage / 'web/index.html').read_bytes() == (old / 'web/index.html').read_bytes())
+            return
+        if api('branches/main')['commit']['sha'] != head or not eligible(head):
+            return
+        if CURRENT.resolve() != old or (CONTROL / 'paused').exists() or not healthy(old):
+            raise RuntimeError('现网变化，取消切换')
+        stage.rename(dest)
+        switch(old, dest)
+        print('上线成功', head)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--rehearse', action='store_true')
+    args = parser.parse_args()
+    if args.apply or args.rehearse:
+        publish(args.rehearse)
+    else:
+        head = api('branches/main')['commit']['sha']
+        print(head, '符合合并和 CI 条件' if eligible(head) else '暂不发布')
