@@ -121,7 +121,7 @@ def activate(target):
     subprocess.run(['systemctl', 'restart', 'aasp-api.service'], check=True, timeout=100)
     for _ in range(15):
         try:
-            if healthy(target):
+            if healthy(target) and probe(8000):
                 return
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
@@ -136,6 +136,111 @@ def switch(old, new):
         print('上线失败，尝试回退', old)
         activate(old)
         raise
+
+
+CANDIDATE = 'aasp-cd-candidate.service'
+PROXY_FILES = (Path('/etc/nginx/sites-available/aasp'), Path('/etc/nginx/conf.d/aasp-guest.conf'))
+PRIMARY = b'proxy_pass http://127.0.0.1:8000;'
+STAGED = b'proxy_pass http://127.0.0.1:18002;'
+
+
+def probe(port):
+    # 首次请求必须经过表结构加载和真实分类查询，健康接口本身只执行 SELECT 1。
+    base = f'http://127.0.0.1:{port}/api/'
+    with urlopen(base + 'health', timeout=3) as r:
+        health = json.load(r)
+    with urlopen(base + 'achievements?achievement_type=paper&page_size=1', timeout=3) as r:
+        page = json.load(r)
+    return (health.get('status') == 'ok' and health.get('service') == 'AASP'
+            and page['total'] >= 1 and len(page['items']) == 1
+            and page['items'][0]['achievement_type'] == 'paper')
+
+
+def wait_candidate(target):
+    for _ in range(45):
+        pid = subprocess.check_output(['systemctl', 'show', CANDIDATE, '-p', 'MainPID',
+                                       '--value'], text=True).strip()
+        if not pid.isdigit() or int(pid) < 1:
+            raise RuntimeError('候选服务已退出')
+        if Path('/proc', pid, 'cwd').resolve() == target / 'backend':
+            try:
+                if probe(18002):
+                    return
+            except OSError as exc:
+                if not isinstance(getattr(exc, 'reason', None), ConnectionRefusedError):
+                    raise
+        time.sleep(1)
+    raise RuntimeError('候选预热超时')
+
+
+def route(configs, temporary):
+    for path, data in configs.items():
+        current = path.read_bytes()
+        if current not in (data, data.replace(PRIMARY, STAGED)):
+            raise RuntimeError('代理配置被并发修改，停止覆盖')
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            f.write(data.replace(PRIMARY, STAGED) if temporary else data)
+            os.fchmod(f.fileno(), path.stat().st_mode & 0o777)
+        os.replace(f.name, path)
+    subprocess.run(['nginx', '-t'], check=True, timeout=10)
+    subprocess.run(['systemctl', 'reload', 'nginx'], check=True, timeout=20)
+
+
+def drain(port):
+    # 等旧工作进程及已建立连接退完，再停止上游。
+    time.sleep(2)
+    for _ in range(60):
+        active = subprocess.check_output(['ss', '-Hnt', 'state', 'established',
+                                          f'sport = :{port}'])
+        workers = subprocess.run(['pgrep', '-f', '^nginx: worker process is shutting down'],
+                                 stdout=subprocess.DEVNULL)
+        if not active.strip() and workers.returncode == 1:
+            return
+        time.sleep(1)
+    raise RuntimeError('上游仍有活跃请求')
+
+
+def guarded_switch(old, new):
+    configs = {path: path.read_bytes() for path in PROXY_FILES}
+    if any(PRIMARY not in data or STAGED in data for data in configs.values()):
+        raise RuntimeError('代理配置与预期不符')
+    if subprocess.check_output(['ss', '-Hltn', 'sport = :18002']).strip():
+        raise RuntimeError('候选端口已被占用')
+    subprocess.run(['systemd-run', '--collect', '--unit=' + CANDIDATE,
+                    '--working-directory=' + str(new / 'backend'),
+                    '-p', 'User=aasp', '-p', 'Group=aasp', '-p', 'UMask=0027',
+                    '-p', 'EnvironmentFile=/etc/aasp/service.env',
+                    '-p', 'NoNewPrivileges=yes', '-p', 'PrivateTmp=yes',
+                    '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
+                    '-p', 'ReadWritePaths=/var/lib/aasp/runtime',
+                    '/opt/aasp/venv/bin/python', '-B', '-m', 'uvicorn', 'app.candidate:create',
+                    '--factory', '--host', '127.0.0.1', '--port', '18002', '--no-access-log'],
+                   check=True)
+    safe_to_stop = True
+    try:
+        wait_candidate(new)
+        if (api('branches/main')['commit']['sha'] != new.name or not eligible(new.name)
+                or (CONTROL / 'paused').exists() or CURRENT.resolve() != old or not healthy(old)
+                or any(path.read_bytes() != data for path, data in configs.items())):
+            raise RuntimeError('预热期间现网变化')
+        print('候选预热及分类查询通过', new.name)
+        safe_to_stop = False
+        try:
+            route(configs, True)
+            drain(8000)
+            if (CONTROL / 'paused').exists() or CURRENT.resolve() != old or not probe(18002):
+                raise RuntimeError('候选复查失败')
+            switch(old, new)
+        finally:
+            # 主服务回退失败时保留已就绪的候选，避免代理指向不可用端口。
+            if CURRENT.resolve() not in (old, new) or not healthy(CURRENT.resolve()):
+                raise RuntimeError('主服务异常，保留候选等待人工核查')
+            route(configs, False)
+            drain(18002)
+            safe_to_stop = True
+    finally:
+        if safe_to_stop:
+            subprocess.run(['systemctl', 'stop', CANDIDATE], check=False)
 
 
 def publish(rehearse=False):
@@ -181,7 +286,7 @@ def publish(rehearse=False):
         if CURRENT.resolve() != old or (CONTROL / 'paused').exists() or not healthy(old):
             raise RuntimeError('现网变化，取消切换')
         stage.rename(dest)
-        switch(old, dest)
+        guarded_switch(old, dest)
         print('上线成功', head)
 
 
