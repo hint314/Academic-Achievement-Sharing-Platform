@@ -8,6 +8,7 @@ from sqlalchemy import distinct, func, select
 from . import contracts as c
 from .db import connection, tables
 from .search import institution_hits
+from .statistics import discovery_current
 
 
 class ScholarCount(BaseModel):
@@ -38,17 +39,42 @@ class Network(BaseModel):
     generated_at: datetime
 
 
-def public_authors(t, public_condition):
+def public_authors(t, public_condition, *, reader=None):
     person, portal, rel, work = (t[k] for k in ('scholar', 'scholar_portal', 'achievement_scholar', 'achievement'))
     return (select(person.c.id, person.c.name, func.count(distinct(work.c.id)).label('n'))
             .select_from(person.join(portal).join(rel, rel.c.scholar_id == person.c.id)
                          .join(work, work.c.id == rel.c.achievement_id))
-            .where(portal.c.public.is_(True), public_condition(t))
+            .where(portal.c.public.is_(True), public_condition(t, reader=reader))
             .group_by(person.c.id, person.c.name))
 
 
 def counts(rows):
     return [dict(id=str(row.id), name=row.name, count=row.n) for row in rows]
+
+
+def institution_query(t, public_condition, *, reader=None):
+    work, rel, link, org = (t[k] for k in (
+        'achievement', 'achievement_scholar', 'contribution_institution', 'institution'))
+    # 登记与采集分别使用直接机构和多机构表，同一机构的同一成果仅计一次。
+    pairs = select(rel.c.achievement_id, rel.c.institution_id).where(
+        rel.c.institution_id.is_not(None)).union_all(
+            select(rel.c.achievement_id, link.c.institution_id)
+            .select_from(rel.join(link, link.c.contribution_id == rel.c.id))).subquery()
+    # 仅物化通过可见性检查的整数对。先去重再计数，排名结束后再读取名称。
+    visible = (select(pairs.c.achievement_id, pairs.c.institution_id)
+               .select_from(pairs.join(work, work.c.id == pairs.c.achievement_id)
+                            .join(org, org.c.id == pairs.c.institution_id))
+               .where(public_condition(t, reader=reader), work.c.synthetic.is_(False), org.c.active.is_(True))
+               .distinct().cte())
+    total = select(func.count(distinct(visible.c.achievement_id))).scalar_subquery()
+    count = func.count()
+    top = (select(visible.c.institution_id, count.label('n'),
+                  func.rank().over(order_by=count.desc()).label('position'))
+           .group_by(visible.c.institution_id)
+           .order_by(count.desc(), visible.c.institution_id).limit(20).subquery())
+    return (select(org.c.id, org.c.name, top.c.n, top.c.position, total.label('total'))
+            .select_from(top.join(org, org.c.id == top.c.institution_id))
+            .order_by(top.c.n.desc(), org.c.id))
 
 
 def discovery_router(public_condition):
@@ -57,22 +83,12 @@ def discovery_router(public_condition):
     @router.get('/api/statistics/institutions', summary='公开非模拟成果的署名机构排名', **c.contract(Ranking))
     def institutions(db=Depends(connection)):
         t = tables()
-        work, rel, link, org = (t[k] for k in (
-            'achievement', 'achievement_scholar', 'contribution_institution', 'institution'))
-        # 登记与采集分别使用直接机构和多机构表，同一机构的同一成果仅计一次。
-        pairs = select(rel.c.achievement_id, rel.c.institution_id).where(
-            rel.c.institution_id.is_not(None)).union(
-                select(rel.c.achievement_id, link.c.institution_id)
-                .select_from(rel.join(link, link.c.contribution_id == rel.c.id))).subquery()
-        visible = (select(pairs.c.achievement_id, org.c.id, org.c.name)
-                   .select_from(pairs.join(work, work.c.id == pairs.c.achievement_id)
-                                .join(org, org.c.id == pairs.c.institution_id))
-                   .where(public_condition(t), work.c.synthetic.is_(False), org.c.active.is_(True))).cte()
-        total = select(func.count(distinct(visible.c.achievement_id))).scalar_subquery()
-        count = func.count()
-        rows = db.execute(select(visible.c.id, visible.c.name, count.label('n'),
-            func.rank().over(order_by=count.desc()).label('position'), total.label('total'))
-            .group_by(visible.c.id, visible.c.name).order_by(count.desc(), visible.c.id).limit(20)).all()
+        db.execution_options(isolation_level='REPEATABLE READ')
+        if discovery_current(db, t):
+            rank = t['discovery_rank']
+            rows = db.execute(select(rank).order_by(rank.c.n.desc(), rank.c.id)).all()
+        else:
+            rows = db.execute(institution_query(t, public_condition, reader=db)).all()
         return dict(items=[dict(id=str(r.id), name=r.name, count=r.n, rank=r.position) for r in rows],
                     sample_size=rows[0].total if rows else 0, generated_at=datetime.now(timezone.utc))
 
@@ -82,15 +98,23 @@ def discovery_router(public_condition):
         if not q.strip():
             raise HTTPException(422, '请输入学者姓名')
         t = tables()
-        result = public_authors(t, public_condition).where(
-            t['scholar'].c.name.contains(q.strip(), autoescape=True)).subquery()
-        rows = db.execute(select(result, func.count().over().label('total')).order_by(result.c.n.desc(), result.c.id)
-                          .offset((page - 1) * 10).limit(10)).all()
-        items = counts(rows)
-        total = rows[0].total if rows else 0
-        if not rows and page > 1:
-            total = db.scalar(select(func.count()).select_from(result))
-        return dict(items=items, total=total, page=page, page_size=10)
+        db.execution_options(isolation_level='REPEATABLE READ')
+        if discovery_current(db, t):
+            # 精确计数和分页共用同一个快照，避免窗口函数物化所有匹配姓名。
+            people = t['discovery_scholar']
+            predicate = people.c.name.contains(q.strip(), autoescape=True)
+            total = db.scalar(select(func.count()).select_from(people).where(predicate))
+            rows = db.execute(select(people).where(predicate).order_by(
+                people.c.n.desc(), people.c.id).offset((page - 1) * 10).limit(10)).all()
+        else:
+            result = public_authors(t, public_condition, reader=db).where(
+                t['scholar'].c.name.contains(q.strip(), autoescape=True)).subquery()
+            rows = db.execute(select(result, func.count().over().label('total')).order_by(result.c.n.desc(), result.c.id)
+                              .offset((page - 1) * 10).limit(10)).all()
+            total = rows[0].total if rows else 0
+            if not rows and page > 1:
+                total = db.scalar(select(func.count()).select_from(result))
+        return dict(items=counts(rows), total=total, page=page, page_size=10)
 
     @router.get('/api/scholars/{scholar_id}/network', summary='学者合作统计与双次以上合作边',
                 **c.contract(Network, 404, 422))
