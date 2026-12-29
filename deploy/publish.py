@@ -60,6 +60,7 @@ def transient(exc):
         message = (exc.stderr or '').lower()
         return exc.returncode == 128 and any(token in message for token in (
             'expected flush after ref listing', 'connection reset', 'early eof',
+            'gnutls recv error (-110)',
             'operation timed out', 'returned error: 502', 'returned error: 503',
             'returned error: 504'))
     return isinstance(exc, (TimeoutError, ConnectionResetError, ConnectionAbortedError, IncompleteRead))
@@ -67,12 +68,13 @@ def transient(exc):
 
 def preflight_read(operation, *args):
     # 只在构建前重试网络读取，切换和恢复阶段仍然立即处理失败。
+    budget = 120 if operation is git else 60
     started = time.monotonic()
     for delay in (2, 5, 0):
         try:
             return operation(*args)
         except (OSError, IncompleteRead, subprocess.CalledProcessError) as exc:
-            if not delay or not transient(exc) or time.monotonic() - started + delay >= 60:
+            if not delay or not transient(exc) or time.monotonic() - started + delay >= budget:
                 if isinstance(exc, subprocess.CalledProcessError):
                     print('Git 抓取失败', exc.returncode, '可重试网络错误', transient(exc))
                 raise

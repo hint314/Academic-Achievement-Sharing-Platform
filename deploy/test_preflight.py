@@ -27,6 +27,13 @@ class Preflight(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args.kwargs['stderr'], subprocess.PIPE)
 
+    def test_interrupted_tls_transfer(self):
+        error = subprocess.CalledProcessError(128, 'git', stderr='GnuTLS recv error (-110)')
+        with (patch('subprocess.check_output', side_effect=[error, '']),
+              patch('time.monotonic', side_effect=[0, 92])):
+            cd.preflight_read(cd.git, 'fetch', 'origin')
+        self.sleep.assert_called_once_with(2)
+
     def test_permanent(self):
         for exc in (HTTPError('', 403, '', {}, None), HTTPError('', 429, '', {}, None),
                     HTTPError('', 503, '', {'Retry-After': '300'}, None),
