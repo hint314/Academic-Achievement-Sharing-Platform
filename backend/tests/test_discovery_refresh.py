@@ -33,11 +33,20 @@ def cached(fresh_mysql, client, work):
     apply('enable_statistics_cache.sql')
     apply('enable_discovery.sql')
     assert not current()
-    with db.engine().begin() as conn:
+    with db.engine().execution_options(isolation_level='REPEATABLE READ').begin() as conn:
         refresh(conn, db.tables())
     assert current()
     assert results(client) == expected
     return db.tables()
+
+
+def test_read_committed_guard(cached, client):
+    with db.engine().connect().execution_options(isolation_level='READ COMMITTED') as conn:
+        assert not discovery_current(conn, cached)
+        with pytest.raises(RuntimeError, match='可重复读'):
+            refresh(conn, cached)
+    assert current()
+    assert results(client)[0]['total'] == 1
 
 
 def test_revocation(cached, client):
@@ -61,7 +70,7 @@ def test_portal_and_org(cached, client):
         conn.execute(update(cached['scholar_portal']).values(public=False))
     assert not current()
     assert results(client)[0]['total'] == 0
-    with db.engine().begin() as conn:
+    with db.engine().execution_options(isolation_level='REPEATABLE READ').begin() as conn:
         refresh(conn, cached)
     assert current()
     with db.engine().begin() as conn:
@@ -117,7 +126,7 @@ def test_mixed_licenses_tied_rank(fresh_mysql, client, work):
     assert ids == sorted(set(ids))
     apply('enable_statistics_cache.sql')
     apply('enable_discovery.sql')
-    with db.engine().begin() as conn:
+    with db.engine().execution_options(isolation_level='REPEATABLE READ').begin() as conn:
         refresh(conn, db.tables())
     assert current()
     assert results(client) == expected

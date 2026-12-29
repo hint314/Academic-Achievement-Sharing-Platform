@@ -19,7 +19,7 @@ def apply(name):
 
 
 def ready():
-    with db.engine().connect() as conn:
+    with db.engine().connect().execution_options(isolation_level='REPEATABLE READ') as conn:
         return snapshot_available(conn, db.tables())
 
 
@@ -80,7 +80,8 @@ def test_long_authorship_keeps_last_name(indexed, work, client):
 
 def test_rename_and_rollback(indexed, client):
     scholar = indexed['scholar']
-    with db.engine().connect() as conn:
+    with db.engine().connect().execution_options(isolation_level='REPEATABLE READ') as conn:
+        assert snapshot_available(conn, indexed)
         conn.execute(update(scholar).values(name='After Rename'))
         assert not snapshot_available(conn, indexed)
         conn.rollback()
