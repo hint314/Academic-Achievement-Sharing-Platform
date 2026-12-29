@@ -21,6 +21,8 @@ def main():
                 raise SystemExit(f'{label} 缺少访问规则')
             for status, response in operation['responses'].items():
                 body = response.get('content', {}).get('application/json', {}).get('schema')
+                if status == '200' and path == '/api/me/ai/papers/{paper_id}':
+                    body = response.get('content', {}).get('text/event-stream', {}).get('schema')
                 if status != '204' and not body:
                     raise SystemExit(f'{label} 缺少 {status} 响应模型')
             count += 1

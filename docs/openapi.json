@@ -1395,6 +1395,104 @@
         "title": "FieldError",
         "type": "object"
       },
+      "Filters": {
+        "additionalProperties": false,
+        "properties": {
+          "achievement_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paper",
+                  "patent",
+                  "project",
+                  "award"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Type"
+          },
+          "institution": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Institution",
+            "type": "string"
+          },
+          "notice": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Notice",
+            "type": "string"
+          },
+          "open_access": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OPEN",
+                  "CLOSED",
+                  "UNKNOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Access"
+          },
+          "q": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Q",
+            "type": "string"
+          },
+          "sort": {
+            "default": "newest",
+            "enum": [
+              "newest",
+              "oldest",
+              "relevance"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Source",
+            "type": "string"
+          },
+          "year_from": {
+            "anyOf": [
+              {
+                "minimum": 1900.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year From"
+          },
+          "year_to": {
+            "anyOf": [
+              {
+                "minimum": 1900.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year To"
+          }
+        },
+        "title": "Filters",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "database": {
@@ -2274,6 +2372,22 @@
           "items"
         ],
         "title": "PublicScholar",
+        "type": "object"
+      },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Question",
         "type": "object"
       },
       "Ranking": {
@@ -7144,6 +7258,229 @@
         },
         "summary": "健康检查",
         "x-access": "公开"
+      }
+    },
+    "/api/me/ai/papers/{paper_id}": {
+      "post": {
+        "operationId": "read_api_me_ai_papers__paper_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "title": "Paper Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-AASP-Client",
+            "required": true,
+            "schema": {
+              "const": "web",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "逐行 SSE JSON 事件，text 为增量，done 或 error 结束"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "请求过于频繁，按 Retry-After 重试"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "模型服务不可用"
+          }
+        },
+        "summary": "解读公开论文",
+        "x-access": "登录用户"
+      }
+    },
+    "/api/me/ai/search": {
+      "post": {
+        "operationId": "search_api_me_ai_search_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-AASP-Client",
+            "required": true,
+            "schema": {
+              "const": "web",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Filters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "请求过于频繁，按 Retry-After 重试"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "模型服务不可用"
+          }
+        },
+        "summary": "将自然语言转换为成果筛选条件",
+        "x-access": "登录用户"
       }
     },
     "/api/me/claims": {

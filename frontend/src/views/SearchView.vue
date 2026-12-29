@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiSearch from '../components/AiSearch.vue'
 import SavePaper from '../components/SavePaper.vue'
 import { paperEntry } from '../library'
 import { searchPage } from '../yearRange'
@@ -10,7 +11,9 @@ import { get, typeNames, type Achievement, type Statistics } from '../api'
 import { accessNames, detailLink, fragments } from '../research'
 
 const emit = defineEmits<{ draft:[value:string] }>()
+const aiMode = ref(false)
 const route = useRoute()
+watch(() => route.fullPath, () => { aiMode.value = false })
 const router = useRouter()
 const institution = ref(''), source = ref('')
 const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access = ref('')
@@ -172,15 +175,19 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 
 <template>
 
-    <form id="discovery-search" @submit.prevent="submitSearch()">
+    <div id="discovery-search">
       <section class="discovery-banner">
-        <h1>成果发现</h1>
-        <div class="search-form">
+        <div class="mode">
+          <h1>成果发现</h1>
+          <button type="button" :aria-pressed="aiMode" @click="aiMode = !aiMode">{{ aiMode ? '← 普通检索' : '✦ AI 搜索' }}</button>
+        </div>
+        <AiSearch v-if="aiMode" @applied="aiMode = false" />
+        <form v-else class="search-form" @submit.prevent="submitSearch()">
           <input v-model="q" @input="emit('draft', ($event.target as HTMLInputElement).value)" aria-label="检索关键词" maxlength="200" placeholder="搜索成果题名或学者姓名…">
           <button class="primary" type="submit" :disabled="busy">{{ busy ? '检索中…' : '检索成果' }}</button>
-        </div>
+        </form>
       </section>
-    </form>
+    </div>
     <div class="record-grid">
       <aside class="refine">
         <header><h2>筛选</h2><button type="button" @click="clearFilters">清空筛选</button></header>
@@ -273,6 +280,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
 </template>
 
 <style scoped>
+.mode button { color: var(--accent); border: 0; background: none; padding: 4px 0; font-weight: 600; }
+@media(max-width:900px) { .mode { display:flex; align-items:baseline; gap:18px; } }
 .discovery-banner { margin-bottom:16px; }
 .filters .origin { grid-column:1/-1; }
 .origin { display:grid; border-top:1px solid var(--line); padding-top:14px; gap:14px; }
