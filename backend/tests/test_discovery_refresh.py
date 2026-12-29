@@ -130,3 +130,23 @@ def test_mixed_licenses_tied_rank(fresh_mysql, client, work):
         refresh(conn, db.tables())
     assert current()
     assert results(client) == expected
+
+
+def test_type_page_counts_and_fallback(cached, client):
+    def page(kind='paper', **filters):
+        response = client.get('/api/achievements', params=dict(achievement_type=kind, **filters))
+        assert response.status_code == 200
+        data = response.json()
+        return data['total'], len(data['items'])
+
+    assert page() == (1, 1)
+    assert page(page=2) == (1, 0)
+    assert page('award') == (0, 0)
+    for filters in (dict(year=1900), dict(q='absent-keyword'), dict(source='absent-source'),
+                    dict(institution='absent-org'), dict(field_id=999999),
+                    dict(field_id=999999, include_secondary=True)):
+        assert page(**filters) == (0, 0)
+    with db.engine().begin() as conn:
+        conn.execute(update(cached['data_source']).values(license_status='DENIED'))
+    assert not current()
+    assert page() == (0, 0)
