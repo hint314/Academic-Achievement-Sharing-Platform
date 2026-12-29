@@ -5,16 +5,15 @@ import publish as cd
 
 class Deployment(unittest.TestCase):
     def setUp(self):
-        self.run_info = dict(head_sha='abc', event='push', head_branch='main',
+        self.run_info = dict(head_sha='abc', head_repository={'full_name': cd.REPO},
+                             event='push', head_branch='main',
                              conclusion='success', path='.github/workflows/verify.yml')
-        self.pr = dict(merged_at='today', merge_commit_sha='abc',
-                       base=dict(ref='main', repo=dict(full_name=cd.REPO)))
 
     def check(self):
-        with patch.object(cd, 'api', side_effect=[{'workflow_runs': [self.run_info]}, [self.pr]]):
+        with patch.object(cd, 'api', side_effect=[{'workflow_runs': [self.run_info]}]):
             return cd.eligible('abc')
 
-    def test_pass(self):
+    def test_direct_main_push_without_pr(self):
         self.assertTrue(self.check())
 
     def test_wrong_run(self):
@@ -24,13 +23,14 @@ class Deployment(unittest.TestCase):
             with self.subTest(field=field, value=value), patch.dict(self.run_info, {field:value}):
                 self.assertFalse(self.check())
 
-    def test_not_merged(self):
-        self.pr['merged_at'] = None
+    def test_other_repository(self):
+        self.run_info['head_repository']['full_name'] = 'other/fork'
         self.assertFalse(self.check())
 
-    def test_other_commit(self):
-        self.pr['merge_commit_sha'] = 'def'
-        self.assertFalse(self.check())
+    def test_latest_run_failed(self):
+        failed = dict(self.run_info, conclusion='failure')
+        with patch.object(cd, 'api', return_value={'workflow_runs': [failed, self.run_info]}):
+            self.assertFalse(cd.eligible('abc'))
 
     def test_missing_run(self):
         with patch.object(cd, 'api', return_value={'workflow_runs': []}):

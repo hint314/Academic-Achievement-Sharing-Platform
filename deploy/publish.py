@@ -29,12 +29,10 @@ def eligible(sha):
     if not runs:
         return False
     run = runs[0]
-    if (run['head_sha'], run['event'], run['head_branch'], run['conclusion'],
-            run['path']) != (sha, 'push', 'main', 'success', '.github/workflows/verify.yml'):
-        return False
-    return any(p['merged_at'] and p['merge_commit_sha'] == sha and
-               p['base']['ref'] == 'main' and p['base']['repo']['full_name'] == REPO
-               for p in api(f'commits/{sha}/pulls'))
+    return (run['head_sha'] == sha and run['event'] == 'push' and
+            run['head_branch'] == 'main' and run['conclusion'] == 'success' and
+            run['path'] == '.github/workflows/verify.yml' and
+            run['head_repository']['full_name'] == REPO)
 
 
 CACHE = Path('/var/lib/aasp-cd')
@@ -153,7 +151,7 @@ def publish(rehearse=False):
         print('当前已是 main', head)
         return
     if not eligible(head):
-        print('等待合并记录和成功的主线 CI', head)
+        print('等待当前提交的主线 CI 成功', head)
         return
     git('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
         'refs/heads/main:refs/heads/main')
@@ -195,4 +193,4 @@ if __name__ == '__main__':
         publish(args.rehearse)
     else:
         head = api('branches/main')['commit']['sha']
-        print(head, '符合合并和 CI 条件' if eligible(head) else '暂不发布')
+        print(head, '主线 CI 通过' if eligible(head) else '暂不发布')

@@ -4,7 +4,7 @@ ECS 上的 systemd 定时器每轮结束后约五分钟再次检查 GitHub。无
 
 ## 发布条件
 
-只处理当前 main 最新提交。须关联已合并进该仓库 main 的 PR，且工作流 454662175 在同一提交上的 push 检查成功。直接推送的顶端提交不会单独上线，后续合并可能带入其内容。建议仓库所有者保护 main，强制 PR、他人审核和检查通过。GitHub 不可达或匿名查询限流时，当前版本继续服务。
+只处理当前 main 最新提交，直接推送与合并 PR 均可触发。要求本仓库工作流 454662175 在同一提交上的 main push 检查成功。PR 分支检查通过不能代替主线检查。后续推送可取代还在等待的版本。能写入 main 的成员可通过发布影响线上应用，请控制写入权限。GitHub 不可达或匿名查询限流时，当前版本继续服务。
 
 发布前核对 Git 历史、CI 文件版本、backend/migrations 和 backend/requirements.txt。有迁移或 Python 依赖变更时暂停，需负责人确认后手动升级基线。可选 SQL 不会自动执行。现有采集进程不会主动重启。
 
@@ -32,4 +32,4 @@ python3 -B -m unittest discover -s deploy -v
 AASP_CD_USE_GH=1 python3 -I deploy/publish.py
 ```
 
-第二条使用本机 gh 只读查询合并记录和 CI。不要把本地 gh 登录目录或 SSH 密钥复制到部署目录。
+第二条使用本机 gh 只读查询主线和 CI。不要把本地 gh 登录目录或 SSH 密钥复制到部署目录。
