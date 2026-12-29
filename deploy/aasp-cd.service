@@ -10,3 +10,6 @@ Environment=GIT_TERMINAL_PROMPT=0
 ExecStart=/usr/bin/python3 -I -u /opt/aasp-cd/publish.py --apply
 TimeoutStartSec=30min
 PrivateTmp=yes
+ExecStopPost=/usr/bin/python3 -I -u /opt/aasp-cd/publish.py --recover
+TimeoutStopSec=8min
+SyslogLevelPrefix=yes

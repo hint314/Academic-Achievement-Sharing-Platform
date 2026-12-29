@@ -9,6 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  deployment-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s deploy -v
+      - name: 隔离验证 Linux 发布中断和恢复
+        run: |
+          systemd-analyze verify deploy/aasp-cd.service deploy/aasp-cd.timer
+          python3 -B deploy/linux_rehearsal.py
   contract:
     runs-on: ubuntu-latest
     steps:

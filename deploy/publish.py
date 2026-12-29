@@ -1,5 +1,6 @@
 """由 ECS 拉取主线。控制脚本独立安装，不从待发布版本加载。"""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from urllib.request import urlopen
 
 REPO = 'hint314/Academic-Achievement-Sharing-Platform'
 CI = 'actions/workflows/454662175'
-WORKFLOW = '151a50d3016d8dba489a143e13f1fb62d0cf88d7'
+WORKFLOW = '9e2eba9cb4117cc0b2f816c6dbdc501a579fc299'
 ROOT = Path('/opt/aasp')
 CURRENT = ROOT / 'current'
 
@@ -198,12 +199,180 @@ def drain(port):
     raise RuntimeError('上游仍有活跃请求')
 
 
-def guarded_switch(old, new):
+def private_json(name):
+    import stat
+    path = CONTROL / name
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise RuntimeError('控制文件须为 root 私有普通文件')
+    return json.loads(path.read_bytes())
+
+
+def approved(old, head):
+    if (CONTROL / 'paused').exists() or (CONTROL / 'pending').exists():
+        return False
+    try:
+        record = private_json('approved')
+    except FileNotFoundError:
+        return False
+    return approval_valid(record, old, head)
+
+
+def approval_valid(record, old, head):
+    return (record.get('from') == old.name and record.get('to') == head
+            and 0 < record['expires'] - time.time() <= 3600
+            and bool(record['reviewer'].strip()))
+
+
+def checked_main(head):
+    branch = api('branches/main')
+    return branch['commit']['sha'] == head and eligible(head)
+
+
+def review_range(previous, head):
+    # 首次接管时可逐条登记已复核的历史直推，不能让后续合并静默带入。
+    approval = private_json('approved')
+    reviewed = approval.get('reviewed_direct', [])
+    direct = []
+    for sha in git('rev-list', '--first-parent', previous + '..' + head).splitlines():
+        if not any(pr.get('merged_at') and pr['merge_commit_sha'] == sha
+                   and pr['base']['ref'] == 'main' and pr['base']['repo']['full_name'] == REPO
+                   for pr in api(f'commits/{sha}/pulls')):
+            direct.append(sha)
+    if direct != reviewed:
+        raise RuntimeError('主线直推清单未逐项核准')
+    return approval
+
+
+def guest_policy():
+    data = PROXY_FILES[-1].read_text()
+    # 配置检查保留限流和本地上游约束，实际授权由匿名 HTTPS 请求验证。
+    server = re.sub(r'#.*', '', data).rsplit('server {', 1)[-1]
+    required = ('location ^~ /api/', 'location / {', 'limit_req zone=aasp_guest ',
+                'limit_req zone=aasp_all_api ', PRIMARY.decode(), 'proxy_pass http://127.0.0.1:8080;')
+    if not all(part in server for part in required) or re.search(r'auth_basic\s+(?!off;)', server):
+        raise RuntimeError('HTTPS 公开访问或限流配置已变化，暂停发布')
+
+
+def guest_check(target):
+    import http.client
+    from ipaddress import ip_address
+    host = str(ip_address(private_json('guest.json')['host']))
+
+    def get(path, status=200):
+        # 每个请求独立建立 TLS 连接，不带 Cookie 或授权头，不跟随重定向。
+        conn = http.client.HTTPSConnection(host, timeout=6)
+        try:
+            conn.request('GET', path)
+            response = conn.getresponse()
+            if response.status != status:
+                raise RuntimeError(f'访客入口 {path} 返回 {response.status}')
+            return response.read(8 * 1024**2)
+        finally:
+            conn.close()
+
+    get('/api/admin/accounts', 401)
+    get('/api/auth/me', 401)
+    page = (target / 'web/index.html').read_bytes()
+    listing = json.loads(get('/api/achievements?achievement_type=paper&page_size=1'))
+    key = str(int(listing['items'][0]['id']))
+    if (int(json.loads(get('/api/achievements/' + key))['id']) != int(key)
+            or json.loads(get('/api/statistics'))['total'] < 1):
+        raise RuntimeError('访客业务数据异常')
+    for path in ('/', '/welcome', '/overview', '/achievements/' + key):
+        if get(path) != page:
+            raise RuntimeError('访客页面版本异常 ' + path)
+    assets = re.findall(rb'(?:href|src)="(/assets/[\w.-]+)"', page)
+    if not assets:
+        raise RuntimeError('缺少前端资源')
+    for asset in assets:
+        path = asset.decode()
+        if get(path) != (target / 'web' / path[1:]).read_bytes():
+            raise RuntimeError('资源不一致 ' + path)
+
+
+def journal(old, new, configs):
+    record = {'old': old.name, 'new': new.name,
+              'configs': [hashlib.sha256(data).hexdigest() for data in configs.values()]}
+    with tempfile.NamedTemporaryFile(dir=CONTROL, delete=False) as f:
+        f.write(json.dumps(record).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, CONTROL / 'pending')
+    # 先持久化恢复信息，再允许变更代理。
+    if os.name == 'nt':
+        return
+    fd = os.open(CONTROL, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def active_candidate():
+    state = subprocess.check_output(['systemctl', 'show', CANDIDATE, '-p', 'ActiveState',
+                                     '--value'], text=True).strip()
+    return state not in ('inactive', 'failed')
+
+
+def recover():
+    if not (CONTROL / 'pending').exists():
+        return
+    import sys
+    (CONTROL / 'paused').touch()
+    try:
+        record = private_json('pending')
+        if not (re.fullmatch('[0-9a-f]{7,40}', record['old']) and
+                re.fullmatch('[0-9a-f]{40}', record['new'])):
+            raise RuntimeError('恢复记录异常')
+        old, new = (ROOT / 'releases' / record[k] for k in ('old', 'new'))
+        if old.resolve(strict=True) != old or CURRENT.resolve() not in (old, new):
+            raise RuntimeError('版本指针已被其他任务修改')
+        configs = {p: p.read_bytes().replace(STAGED, PRIMARY) for p in PROXY_FILES}
+        if [hashlib.sha256(v).hexdigest() for v in configs.values()] != record['configs']:
+            raise RuntimeError('代理已被其他任务修改')
+        try:
+            ready = CURRENT.resolve() == old and healthy(old) and probe(8000)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            ready = False
+        if not ready:
+            if active_candidate():
+                try:
+                    available = probe(18002)
+                except (OSError, ValueError, KeyError):
+                    available = False
+                if available:
+                    route(configs, True)
+                    drain(8000)
+            activate(old)
+        if not healthy(old) or not probe(8000):
+            raise RuntimeError('旧版复核失败')
+        if not ready or active_candidate() or any(p.read_bytes() != v for p, v in configs.items()):
+            route(configs, False)
+            drain(18002)
+        if active_candidate():
+            subprocess.run(['systemctl', 'stop', CANDIDATE], check=True)
+        (CONTROL / 'pending').unlink()
+        print('已恢复旧版，保持暂停', old.name)
+    except BaseException:
+        print('<2>AASP 回退失败，禁止继续发布，保留恢复记录和候选服务', file=sys.stderr)
+        raise
+
+
+def guarded_switch(old, new, approval):
     configs = {path: path.read_bytes() for path in PROXY_FILES}
     if any(PRIMARY not in data or STAGED in data for data in configs.values()):
         raise RuntimeError('代理配置与预期不符')
     if subprocess.check_output(['ss', '-Hltn', 'sport = :18002']).strip():
         raise RuntimeError('候选端口已被占用')
+    if active_candidate():
+        raise RuntimeError('已有候选服务')
+    if not approved(old, new.name):
+        raise RuntimeError('审批失效')
+    os.replace(CONTROL / 'approved', CONTROL / 'consumed')
+    if private_json('consumed') != approval or not approval_valid(approval, old, new.name):
+        raise RuntimeError('审批发生变化')
+    journal(old, new, configs)
     subprocess.run(['systemd-run', '--collect', '--unit=' + CANDIDATE,
                     '--working-directory=' + str(new / 'backend'),
                     '-p', 'User=aasp', '-p', 'Group=aasp', '-p', 'UMask=0027',
@@ -215,9 +384,10 @@ def guarded_switch(old, new):
                     '--factory', '--host', '127.0.0.1', '--port', '18002', '--no-access-log'],
                    check=True)
     safe_to_stop = True
+    passed = False
     try:
         wait_candidate(new)
-        if (api('branches/main')['commit']['sha'] != new.name or not eligible(new.name)
+        if (not checked_main(new.name)
                 or (CONTROL / 'paused').exists() or CURRENT.resolve() != old or not healthy(old)
                 or any(path.read_bytes() != data for path, data in configs.items())):
             raise RuntimeError('预热期间现网变化')
@@ -226,36 +396,48 @@ def guarded_switch(old, new):
         try:
             route(configs, True)
             drain(8000)
-            if (CONTROL / 'paused').exists() or CURRENT.resolve() != old or not probe(18002):
+            if (CURRENT.resolve() != old or not probe(18002)
+                    or not checked_main(new.name) or not approval_valid(approval, old, new.name)
+                    or any(p.read_bytes() != data.replace(PRIMARY, STAGED) for p, data in configs.items())
+                    or (CONTROL / 'paused').exists()):
                 raise RuntimeError('候选复查失败')
             switch(old, new)
+            guest_check(new)
+            passed = True
         finally:
             # 主服务回退失败时保留已就绪的候选，避免代理指向不可用端口。
             if CURRENT.resolve() not in (old, new) or not healthy(CURRENT.resolve()):
                 raise RuntimeError('主服务异常，保留候选等待人工核查')
+            if CURRENT.resolve() == new and not passed:
+                raise RuntimeError('切换未通过，保留候选等待恢复')
             route(configs, False)
             drain(18002)
+            if CURRENT.resolve() == new:
+                guest_check(new)
             safe_to_stop = True
     finally:
         if safe_to_stop:
-            subprocess.run(['systemctl', 'stop', CANDIDATE], check=False)
+            subprocess.run(['systemctl', 'stop', CANDIDATE], check=True)
+    (CONTROL / 'pending').unlink()
 
 
 def publish(rehearse=False):
-    import fcntl
     import shutil
-    lock = (CONTROL / 'lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if not rehearse and ((CONTROL / 'paused').exists() or (CONTROL / 'pending').exists()):
+        return
     old = CURRENT.resolve(strict=True)
     if old.parent != ROOT / 'releases' or not re.fullmatch('[a-f0-9]{7,40}', old.name):
         raise RuntimeError('现网目录不符合约定')
     head = api('branches/main')['commit']['sha']
     if not re.fullmatch('[0-9a-f]{40}', head):
         raise RuntimeError('无效版本')
-    if not rehearse and head.startswith(old.name):
+    if not rehearse and head == old.name:
         print('当前已是 main', head)
         return
-    if not eligible(head):
+    if not rehearse and (not approved(old, head) or not checked_main(head)):
+        print('等待主线 CI 和当前版本人工审批')
+        return
+    if rehearse and not eligible(head):
         print('等待当前提交的主线 CI 成功', head)
         return
     git('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
@@ -263,7 +445,18 @@ def publish(rehearse=False):
     if git('rev-parse', 'refs/heads/main') != head:
         raise RuntimeError('正在更新主线，稍后重试')
     previous = git('rev-parse', '--verify', old.name + '^{commit}')
+    if not rehearse and previous == head:
+        return
     validate(previous, head)
+    if not rehearse:
+        if not git('diff', '--name-only', previous, head, '--', 'backend/app', 'frontend/src',
+                   'frontend/public', 'frontend/index.html', 'frontend/package*.json',
+                   'frontend/vite.config.*', 'scripts'):
+            print('无应用变化，跳过发布')
+            return
+        approval = review_range(previous, head)
+        guest_policy()
+        guest_check(old)
     if not healthy(old):
         raise RuntimeError('现网检查未通过')
     dest = old.parent / head
@@ -279,13 +472,29 @@ def publish(rehearse=False):
             print('预演成功，未切换', head, '首页一致',
                   (stage / 'web/index.html').read_bytes() == (old / 'web/index.html').read_bytes())
             return
-        if api('branches/main')['commit']['sha'] != head or not eligible(head):
+        if not approved(old, head) or not checked_main(head):
             return
         if CURRENT.resolve() != old or (CONTROL / 'paused').exists() or not healthy(old):
             raise RuntimeError('现网变化，取消切换')
+        guest_policy()
         stage.rename(dest)
-        guarded_switch(old, dest)
+        guarded_switch(old, dest, approval)
         print('上线成功', head)
+
+
+def run_mode(args):
+    import fcntl
+    with (CONTROL / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.recover:
+            recover()
+        else:
+            try:
+                publish(args.rehearse)
+            except BaseException:
+                if args.apply:
+                    recover()
+                raise
 
 
 if __name__ == '__main__':
@@ -293,9 +502,10 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--rehearse', action='store_true')
+    mode.add_argument('--recover', action='store_true')
     args = parser.parse_args()
-    if args.apply or args.rehearse:
-        publish(args.rehearse)
+    if args.apply or args.rehearse or args.recover:
+        run_mode(args)
     else:
         head = api('branches/main')['commit']['sha']
         print(head, '主线 CI 通过' if eligible(head) else '暂不发布')
