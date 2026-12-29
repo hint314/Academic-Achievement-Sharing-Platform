@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 
 from .contracts import Statistics
 
@@ -17,9 +18,34 @@ REQUIRED_TRIGGERS = {
 }
 
 
+def _guarded_revision(db):
+    # 受限账号只读版本视图，无需授予 TRIGGER 权限。
+    try:
+        row = db.execute(text('SELECT epoch, changes FROM discovery_revision')).first()
+    except DBAPIError as exc:
+        if exc.orig.args[0] not in (1142, 1146, 1356, 1370, 1449):
+            raise
+        return None
+    return [int(row.epoch), int(row.changes)] if row and row.epoch is not None else None
+
+
+def discovery_current(db, tables):
+    required = {'discovery_state', 'discovery_rank', 'discovery_scholar', 'public_revision'}
+    if not required.issubset(tables) or db.get_isolation_level() != 'REPEATABLE READ':
+        return False
+    revision = _guarded_revision(db)
+    if revision is None:
+        return False
+    state = tables['discovery_state']
+    row = db.execute(select(state).where(state.c.id == 1)).first()
+    return row is not None and revision == [row.epoch, row.changes]
+
+
 def _public_revision(db, tables):
     if 'public_revision' not in tables or db.get_isolation_level() != 'REPEATABLE READ':
         return None
+    if 'discovery_state' in tables:
+        return _guarded_revision(db)
     # 同一可重复读事务内，版本和公开数据来自同一个快照。
     slots = tables['public_revision'].c
     epoch, changes = db.execute(select(
@@ -56,6 +82,12 @@ def _usable_snapshot(row, revision):
             == sum(fields.values()) == sum(data.by_type.values()))
 
 
+def dimension_counts(a, condition):
+    dimensions = (a.c.achievement_type, a.c.year, a.c.primary_field_id)
+    return (select(*dimensions, func.count().label('n')).prefix_with(PUBLIC_ORDER, dialect='mysql')
+            .where(condition).group_by(*dimensions))
+
+
 def overview(db, tables, condition):
     a, field = tables['achievement'], tables['research_field']
     dimensions = (a.c.achievement_type, a.c.year, a.c.primary_field_id)
@@ -86,11 +118,11 @@ def overview(db, tables, condition):
     if previous and _usable_snapshot(previous, revision):
         return dict(previous.result_payload, generated_at=now.isoformat())
 
-    # 先按整数领域 ID 聚合，避免把领域名称和版本带入每条记录的分组。
-    groups = (
-        select(*dimensions, func.count().label('n')).prefix_with(PUBLIC_ORDER, dialect='mysql')
-        .where(condition).group_by(*dimensions).subquery()
-    )
+    # 跨日仍生成当天快照，但未变化的数据无需重复扫描全部公开成果。
+    if 'discovery_dimension' in tables and discovery_current(db, tables):
+        groups = tables['discovery_dimension']
+    else:
+        groups = dimension_counts(a, condition).subquery()
     query = select(groups.c.achievement_type, groups.c.year, field.c.id, field.c.name,
                    field.c.taxonomy_version, groups.c.n).join(field, groups.c.primary_field_id == field.c.id)
     types, years, fields = Counter(), Counter(), Counter()
