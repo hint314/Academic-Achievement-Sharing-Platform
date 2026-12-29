@@ -24,24 +24,18 @@ class Guards(unittest.TestCase):
                              PROXY_FILES=(self.proxy,))
         cfg.start()
         self.addCleanup(cfg.stop)
-        self.record = {'from': self.old.name, 'to': self.new.name,
-                       'reviewer': 'test', 'expires': cd.time.time() + 600}
         for name in ('api', 'git', 'private_json', 'healthy', 'probe', 'active_candidate',
                      'route', 'drain', 'activate', 'subprocess.run'):
             mock = patch('publish.' + name)
             setattr(self, name.split('.')[-1], mock.start())
             self.addCleanup(mock.stop)
-        self.private_json.return_value = self.record
         self.active_candidate.return_value = True
 
-    def test_approval(self):
-        self.assertTrue(cd.approved(self.old, self.new.name))
-        for key, value in [('from', 'other'), ('to', 'stale'), ('expires', 1),
-                           ('expires', cd.time.time() + 7200), ('reviewer', ' ')]:
-            with self.subTest(key=key), patch.dict(self.record, {key: value}):
-                self.assertFalse(cd.approved(self.old, self.new.name))
-        self.private_json.side_effect = FileNotFoundError
-        self.assertFalse(cd.approved(self.old, self.new.name))
+    def test_pending_before_network(self):
+        (self.root / 'pending').touch()
+        cd.publish()
+        self.api.assert_not_called()
+        self.run.assert_not_called()
 
     def test_pause_before_network(self):
         (self.root / 'paused').touch()
@@ -58,20 +52,17 @@ class Guards(unittest.TestCase):
             cd.publish()
             self.git.assert_not_called()
 
-    def test_direct_push_in_range(self):
-        self.git.return_value = 'merged\ndirect'
-        merged = [{'merged_at': 'now', 'merge_commit_sha': 'merged',
-                   'base': {'ref': 'main', 'repo': {'full_name': cd.REPO}}}]
-        self.api.side_effect = [merged, [], merged, []]
-        with self.assertRaisesRegex(RuntimeError, '直推'):
-            cd.review_range('old', 'new')
-        self.record['reviewed_direct'] = ['direct']
-        cd.review_range('old', 'new')
+    def test_ci_required_for_direct_push(self):
+        self.api.return_value = {'commit': {'sha': self.new.name}}
+        with patch.object(cd, 'eligible', return_value=False) as ci:
+            cd.publish()
+            ci.assert_called_once_with(self.new.name)
+        self.git.assert_not_called()
 
     def test_docs_only(self):
         self.api.return_value = {'commit': {'sha': self.new.name}}
         self.git.side_effect = ['', self.new.name, 'a' * 40, '', cd.WORKFLOW, '', '']
-        with patch.object(cd, 'checked_main', return_value=True), patch.object(cd, 'build') as build:
+        with patch.object(cd, 'eligible', return_value=True), patch.object(cd, 'build') as build:
             cd.publish()
             build.assert_not_called()
         self.run.assert_not_called()
@@ -175,15 +166,22 @@ class Guards(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '公开访问'):
                 cd.guest_policy()
 
-    def test_full_local_release(self):
+    def test_pause_during_build(self):
+        self.run_local_release('pause')
+
+    def test_main_moves_during_build(self):
+        self.run_local_release('move')
+
+    def test_direct_push_auto_release_without_approval(self):
+        self.run_local_release('release')
+
+    def run_local_release(self, scenario):
         self.active_candidate.return_value = False
         self.new.rmdir()
-        (self.root / 'approved').touch()
         self.api.return_value = {'commit': {'sha': self.new.name}, 'protected': False}
         self.git.side_effect = ['', self.new.name, 'a' * 40, '', cd.WORKFLOW, '',
-                                'frontend/src/App.vue', self.new.name]
-        self.record['reviewed_direct'] = [self.new.name]
-        self.api.side_effect = lambda path: [] if path.startswith('commits/') else self.api.return_value
+                                'frontend/src/App.vue']
+        self.private_json.side_effect = AssertionError('自动发布不应读取批准文件')
         self.activate.side_effect = lambda target: setattr(cd, 'CURRENT', target)
         self.route.side_effect = lambda configs, staged: self.proxy.write_bytes(
             cd.STAGED if staged else cd.PRIMARY)
@@ -191,11 +189,21 @@ class Guards(unittest.TestCase):
               patch.object(cd, 'guest_policy'), patch.object(cd, 'guest_check') as check,
               patch.object(cd, 'wait_candidate'), patch.object(cd, 'build') as build,
               patch('shutil.disk_usage') as usage):
+            if scenario == 'pause':
+                build.side_effect = lambda *_: (self.root / 'paused').touch()
+            elif scenario == 'move':
+                build.side_effect = lambda *_: self.api.return_value['commit'].update(sha='c' * 40)
             usage.return_value.free = 10 * 1024**3
             cd.publish()
             build.assert_called_once()
+            if scenario != 'release':
+                self.assertEqual(cd.CURRENT, self.old)
+                self.assertFalse(self.new.exists())
+                self.route.assert_not_called()
+                self.activate.assert_not_called()
+                return
             self.assertEqual(check.call_args_list, [call(self.old), call(self.new), call(self.new)])
         self.assertEqual(cd.CURRENT, self.new)
-        self.assertFalse((self.root / 'approved').exists())
+        self.assertTrue(all(c == call('branches/main') for c in self.api.call_args_list))
         self.assertFalse((self.root / 'pending').exists())
         self.assertEqual(self.proxy.read_bytes(), cd.PRIMARY)

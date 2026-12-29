@@ -208,40 +208,13 @@ def private_json(name):
     return json.loads(path.read_bytes())
 
 
-def approved(old, head):
-    if (CONTROL / 'paused').exists() or (CONTROL / 'pending').exists():
-        return False
-    try:
-        record = private_json('approved')
-    except FileNotFoundError:
-        return False
-    return approval_valid(record, old, head)
-
-
-def approval_valid(record, old, head):
-    return (record.get('from') == old.name and record.get('to') == head
-            and 0 < record['expires'] - time.time() <= 3600
-            and bool(record['reviewer'].strip()))
+def release_blocked():
+    return (CONTROL / 'paused').exists() or (CONTROL / 'pending').exists()
 
 
 def checked_main(head):
     branch = api('branches/main')
     return branch['commit']['sha'] == head and eligible(head)
-
-
-def review_range(previous, head):
-    # 首次接管时可逐条登记已复核的历史直推，不能让后续合并静默带入。
-    approval = private_json('approved')
-    reviewed = approval.get('reviewed_direct', [])
-    direct = []
-    for sha in git('rev-list', '--first-parent', previous + '..' + head).splitlines():
-        if not any(pr.get('merged_at') and pr['merge_commit_sha'] == sha
-                   and pr['base']['ref'] == 'main' and pr['base']['repo']['full_name'] == REPO
-                   for pr in api(f'commits/{sha}/pulls')):
-            direct.append(sha)
-    if direct != reviewed:
-        raise RuntimeError('主线直推清单未逐项核准')
-    return approval
 
 
 def guest_policy():
@@ -359,7 +332,7 @@ def recover():
         raise
 
 
-def guarded_switch(old, new, approval):
+def guarded_switch(old, new):
     configs = {path: path.read_bytes() for path in PROXY_FILES}
     if any(PRIMARY not in data or STAGED in data for data in configs.values()):
         raise RuntimeError('代理配置与预期不符')
@@ -367,11 +340,8 @@ def guarded_switch(old, new, approval):
         raise RuntimeError('候选端口已被占用')
     if active_candidate():
         raise RuntimeError('已有候选服务')
-    if not approved(old, new.name):
-        raise RuntimeError('审批失效')
-    os.replace(CONTROL / 'approved', CONTROL / 'consumed')
-    if private_json('consumed') != approval or not approval_valid(approval, old, new.name):
-        raise RuntimeError('审批发生变化')
+    if release_blocked() or CURRENT.resolve() != old:
+        raise RuntimeError('发布暂停、恢复未完成或现网版本变化')
     journal(old, new, configs)
     subprocess.run(['systemd-run', '--collect', '--unit=' + CANDIDATE,
                     '--working-directory=' + str(new / 'backend'),
@@ -397,7 +367,7 @@ def guarded_switch(old, new, approval):
             route(configs, True)
             drain(8000)
             if (CURRENT.resolve() != old or not probe(18002)
-                    or not checked_main(new.name) or not approval_valid(approval, old, new.name)
+                    or not checked_main(new.name)
                     or any(p.read_bytes() != data.replace(PRIMARY, STAGED) for p, data in configs.items())
                     or (CONTROL / 'paused').exists()):
                 raise RuntimeError('候选复查失败')
@@ -423,7 +393,7 @@ def guarded_switch(old, new, approval):
 
 def publish(rehearse=False):
     import shutil
-    if not rehearse and ((CONTROL / 'paused').exists() or (CONTROL / 'pending').exists()):
+    if not rehearse and release_blocked():
         return
     old = CURRENT.resolve(strict=True)
     if old.parent != ROOT / 'releases' or not re.fullmatch('[a-f0-9]{7,40}', old.name):
@@ -434,10 +404,7 @@ def publish(rehearse=False):
     if not rehearse and head == old.name:
         print('当前已是 main', head)
         return
-    if not rehearse and (not approved(old, head) or not checked_main(head)):
-        print('等待主线 CI 和当前版本人工审批')
-        return
-    if rehearse and not eligible(head):
+    if not eligible(head):
         print('等待当前提交的主线 CI 成功', head)
         return
     git('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
@@ -454,7 +421,6 @@ def publish(rehearse=False):
                    'frontend/vite.config.*', 'scripts'):
             print('无应用变化，跳过发布')
             return
-        approval = review_range(previous, head)
         guest_policy()
         guest_check(old)
     if not healthy(old):
@@ -472,13 +438,13 @@ def publish(rehearse=False):
             print('预演成功，未切换', head, '首页一致',
                   (stage / 'web/index.html').read_bytes() == (old / 'web/index.html').read_bytes())
             return
-        if not approved(old, head) or not checked_main(head):
+        if release_blocked() or not checked_main(head):
             return
         if CURRENT.resolve() != old or (CONTROL / 'paused').exists() or not healthy(old):
             raise RuntimeError('现网变化，取消切换')
         guest_policy()
         stage.rename(dest)
-        guarded_switch(old, dest, approval)
+        guarded_switch(old, dest)
         print('上线成功', head)
 
 

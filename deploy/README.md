@@ -1,19 +1,13 @@
-# AASP 人工审批发布
+# AASP 主线自动发布
 
-本目录是待安装的 ECS 控制器。GitHub Actions 负责检查，ECS 定时器只轮询待批准的版本。它不依赖 CodeArts，也不会因仓库合并而更新自身。冻结期间保留 /opt/aasp-cd/paused 并停止 aasp-cd.timer。恢复定时器、安装控制器、变更 Nginx 和发布应用须分别安排。不要在答辩期间试切流量。
+GitHub Actions 检查代码，华为云 ECS 上的 `aasp-cd.timer` 在开机 2 分钟后首次检查，此后每轮结束 5 分钟后再次检查。发布不依赖 CodeArts。提交仓库不会自动安装或替换 ECS 上的控制器。
 
 ## 发布条件
 
-1. 无需启用 GitHub 分支保护。合并仅触发 CI，应用上线须由运维人员对现网版本和目标提交单独批准。
-2. 按 PR 检查代码和控制器，核对 git rev-parse HEAD:.github/workflows/verify.yml 与 publish.py 的 WORKFLOW 相等，控制文件使用 LF。先在隔离 Linux 上验证 systemd 单元、失败恢复、日志和 Nginx，才可另行安排安装。旧控制器遇到新工作流摘要会拒发，切勿直接绕过。
-3. 仅接受当前 main 同一 SHA 的工作流 454662175 push 成功。比较现网至目标的全部第一父链，逐条核对 PR 合并记录。纯文档、测试或仅控制脚本变化不会切换应用。没有完整审批、GitHub 不可达、迁移或 Python 依赖变化、代理策略不匹配均停止。
-4. 运维人员在受控主机上复核 git diff 和第一父链，用 root 私有普通文件 /opt/aasp-cd/approved 记录一次批准。用同目录临时文件原子改名，权限 0600。示意数据默认过期，不能直接用于发布。
-
-```json
-{"from":"现网目录名","to":"目标完整40位SHA","reviewer":"实际审批人","expires":0,"reviewed_direct":[]}
-```
-
-expires 是未来一小时内的 Unix 秒数。reviewed_direct 默认为空。历史直推需要负责人逐条审阅并按 git rev-list --first-parent 由新到旧写明完整 SHA。审批由 root 文件写权限控制，reviewer 为留痕字段。新版本、过期、暂停及切换前审批变化均须重新核对。控制器将批准文件移为 consumed，不能复用。审批与恢复调度分开管理。
+1. 控制器接受当前 `main` 上的直接推送和合并提交。两者都要求同一提交的 GitHub 工作流 `454662175` 由 push 触发并成功。无需逐次人工批准或登记直推清单。所有能写入主线的成员都能触发应用发布，团队应核对仓库写权限。
+2. 只允许从现网提交向其后继版本发布。纯文档、测试和控制器改动不切换应用。工作流摘要变化、数据库迁移、Python 依赖变化、代理策略不符或 GitHub 不可达时停止。构建完成、候选预热和切换过程中再次核对主线及检查结果。
+3. 安装前核对 `git rev-parse HEAD:.github/workflows/verify.yml` 与 `publish.py` 的 WORKFLOW 相等，控制文件使用 LF。先在隔离 Linux 验证 systemd 单元、失败恢复、日志和 Nginx。单独安排 ECS 控制器升级并备份原件。
+4. 冻结期间保留 `/opt/aasp-cd/paused` 并停止定时器。有 `pending` 时先核实恢复状态。新控制器忽略旧批准文件，恢复调度前须核对现网至主线的累计变更，下一轮可能直接发布最新合格版本。
 
 ## 访客验收
 
