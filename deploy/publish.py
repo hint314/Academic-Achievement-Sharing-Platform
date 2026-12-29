@@ -1,5 +1,6 @@
 """由 ECS 拉取主线。控制脚本独立安装，不从待发布版本加载。"""
 import argparse
+from http.client import IncompleteRead
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import subprocess
 import tempfile
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 REPO = 'hint314/Academic-Achievement-Sharing-Platform'
@@ -43,7 +45,43 @@ USER = 'aasp-cd'
 
 def git(*args):
     cmd = ['runuser', '-u', USER, '--', 'git', '-C', str(CACHE / 'source.git')]
+    if args[0] == 'fetch':
+        return subprocess.check_output(cmd + list(args), text=True, timeout=240,
+                                       stderr=subprocess.PIPE).strip()
     return subprocess.check_output(cmd + list(args), text=True, timeout=240).strip()
+
+
+def transient(exc):
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 500, 502, 503, 504) and not (exc.headers or {}).get('Retry-After')
+    if isinstance(exc, URLError):
+        exc = exc.reason
+    if isinstance(exc, subprocess.CalledProcessError):
+        message = (exc.stderr or '').lower()
+        return exc.returncode == 128 and any(token in message for token in (
+            'expected flush after ref listing', 'connection reset', 'early eof',
+            'gnutls recv error (-110)',
+            'operation timed out', 'returned error: 502', 'returned error: 503',
+            'returned error: 504'))
+    return isinstance(exc, (TimeoutError, ConnectionResetError, ConnectionAbortedError, IncompleteRead))
+
+
+def preflight_read(operation, *args):
+    # 只在构建前重试网络读取，切换和恢复阶段仍然立即处理失败。
+    budget = 120 if operation is git else 60
+    started = time.monotonic()
+    for delay in (2, 5, 0):
+        try:
+            return operation(*args)
+        except (OSError, IncompleteRead, subprocess.CalledProcessError) as exc:
+            if not delay or not transient(exc) or time.monotonic() - started + delay >= budget:
+                if isinstance(exc, subprocess.CalledProcessError):
+                    print('Git 抓取失败', exc.returncode, '可重试网络错误', transient(exc))
+                raise
+            print('发布预检网络异常', type(exc).__name__, delay, '秒后重试')
+            time.sleep(delay)
+            if release_blocked():
+                raise RuntimeError('发布已暂停或待恢复') from exc
 
 
 def validate(previous, sha):
@@ -398,17 +436,17 @@ def publish(rehearse=False):
     old = CURRENT.resolve(strict=True)
     if old.parent != ROOT / 'releases' or not re.fullmatch('[a-f0-9]{7,40}', old.name):
         raise RuntimeError('现网目录不符合约定')
-    head = api('branches/main')['commit']['sha']
+    head = preflight_read(api, 'branches/main')['commit']['sha']
     if not re.fullmatch('[0-9a-f]{40}', head):
         raise RuntimeError('无效版本')
     if not rehearse and head == old.name:
         print('当前已是 main', head)
         return
-    if not eligible(head):
+    if not preflight_read(eligible, head):
         print('等待当前提交的主线 CI 成功', head)
         return
-    git('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
-        'refs/heads/main:refs/heads/main')
+    preflight_read(git, 'fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
+                   'refs/heads/main:refs/heads/main')
     if git('rev-parse', 'refs/heads/main') != head:
         raise RuntimeError('正在更新主线，稍后重试')
     previous = git('rev-parse', '--verify', old.name + '^{commit}')

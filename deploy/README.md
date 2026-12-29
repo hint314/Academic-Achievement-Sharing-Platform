@@ -9,6 +9,10 @@ GitHub Actions 检查代码，华为云 ECS 上的 `aasp-cd.timer` 在开机 2 �
 3. 安装前核对 `git rev-parse HEAD:.github/workflows/verify.yml` 与 `publish.py` 的 WORKFLOW 相等，控制文件使用 LF。先在隔离 Linux 验证 systemd 单元、失败恢复、日志和 Nginx。单独安排 ECS 控制器升级并备份原件。
 4. 冻结期间保留 `/opt/aasp-cd/paused` 并停止定时器。有 `pending` 时先核实恢复状态。新控制器忽略旧批准文件，恢复调度前须核对现网至主线的累计变更，下一轮可能直接发布最新合格版本。
 
+## 预检网络重试
+
+仅初次读取主线、查询 CI 和抓取 Git 遇到暂时性网络错误时，分别最多重试两次，间隔 2 秒、5 秒。自首次调用起，API 满 60 秒、Git 抓取满 120 秒后不再安排重试，不中断已开始的请求。Git 进程超时、权限、证书、限流和指定 Retry-After 的响应留待下一次定时检查。等待后重新检查暂停和恢复标记。抓取后仍核对提交，构建、候选预热、切换及回退不参与重试。
+
 ## 访客验收
 
 公网 HTTPS 直接访问，首页、欢迎页、概览、检索与详情均无需统一口令。保留 API 限流和应用账号权限。前端路由返回页面外壳不能证明管理权限，未登录请求 /api/auth/me 和 /api/admin/accounts 均应返回 401。
