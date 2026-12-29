@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { safeNext, signIn } from '../auth'
 
+const changed = window.history.state?.changed === true
 const route = useRoute()
 const router = useRouter()
 const registration = computed(() => route.name === 'register')
@@ -93,6 +94,7 @@ async function submit() {
     <div class="fresco-panel" aria-hidden="true"></div>
     <form ref="form" :key="route.name" novalidate @submit.prevent="submit" @input="error = ''">
       <h1>{{ registration ? '创建账号' : '登录知源' }}</h1>
+      <p v-if="changed && !registration" role="status">密码已修改，所有设备已退出。请使用新密码登录。</p>
       <fieldset :disabled="busy">
         <label for="username">用户名</label>
         <input id="username" v-model="fields.username" name="username" required autocomplete="username" minlength="3" maxlength="40"

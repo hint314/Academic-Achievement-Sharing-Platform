@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChangePassword from './ChangePassword.vue'
 import { computed } from 'vue'
 import { auth, roleNames, type PortalGrant } from '../auth'
 import ReadingRoom from './ReadingRoom.vue'
@@ -34,6 +35,7 @@ const user = computed(() => auth.session?.account)
           <p>账号状态　{{ user.active ? '正常' : '已停用' }}</p>
           <p>登录有效期至 {{ new Date(auth.session?.expires_at || '').toLocaleString('zh-CN') }}</p>
         </details>
+        <ChangePassword/>
       </aside>
     </div>
   </section>
