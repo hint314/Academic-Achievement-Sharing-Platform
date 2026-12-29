@@ -3,6 +3,8 @@ from sqlalchemy import case, cast, func, select, text, union, or_, true
 from sqlalchemy.dialects.mysql import BINARY
 from sqlalchemy.exc import DBAPIError
 
+from .statistics import discovery_current
+
 
 def institution_hits(t, keyword):
     rel, link, org = (t[k] for k in ('achievement_scholar', 'contribution_institution', 'institution'))
@@ -50,8 +52,9 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
     ranked = bool(sort == 'relevance' and keyword)
     if sort == 'relevance' and not ranked:
         sort = 'newest'
-    simple = not (institution.strip() or source.strip() or secondary_filter or field_ids
-                  or achievement_type or open_access or '\n' in keyword)
+    basic = not (institution.strip() or source.strip() or secondary_filter or field_ids
+                 or open_access or '\n' in keyword)
+    simple = basic and not achievement_type
     base = achievement
     indexed = simple and snapshot_available(db, tables)
     if indexed:
@@ -111,14 +114,21 @@ def search_achievements(db, tables, public_filter, *, q, achievement_type, field
             approved = 1
         score = .60 * text_score + .20 * recent + .15 * complete + .05 * func.least(approved, 2) / 2
         candidates = candidates.add_columns(score.label('score'))
-    if simple and not keyword and year is None:
+    # 分类总量只能来自同一可重复读事务中通过版本校验的快照。
+    typed_page = (basic and achievement_type and not keyword and year is None and sort == 'newest'
+                  and 'discovery_dimension' in tables and discovery_current(db, tables))
+    if typed_page or (simple and not keyword and year is None):
         # 默认列表沿排序索引读取，避免给全部公开成果计算窗口。
         ordered = candidates.prefix_with('STRAIGHT_JOIN', dialect='mysql')
         ids = ordered.order_by(*page_order(base.c)).offset(offset).limit(page_size).subquery()
         rows = db.execute(
             select(achievement).join(ids, ids.c.id == achievement.c.id).order_by(*page_order(ids.c))
         ).all()
-        total = db.scalar(select(func.count()).select_from(base).where(*conditions))
+        if typed_page:
+            dims = tables['discovery_dimension'].c
+            total = int(db.scalar(select(func.sum(dims.n)).where(dims.achievement_type == achievement_type)) or 0)
+        else:
+            total = db.scalar(select(func.count()).select_from(base).where(*conditions))
         return rows, total
 
     # 窗口强制复用同一份窄命中集。即使翻到空页也能从首行得到精确总数。
