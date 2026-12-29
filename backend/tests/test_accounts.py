@@ -239,3 +239,39 @@ def test_secure_cookie_setting_is_available_for_https(client, monkeypatch):
     cookie = SimpleCookie()
     cookie.load(response.headers['set-cookie'])
     assert cookie[auth.COOKIE]['secure'] is True
+
+
+@pytest.mark.parametrize('role', ['USER', 'SCHOLAR', 'ADMIN'])
+def test_change_own_password_revokes_all_sessions(client, role):
+    account = create_account(role)
+    session = login(client, account)
+    new = PASSWORD + '-changed'
+    payload = {'current_password': PASSWORD, 'new_password': new}
+    path = '/api/auth/password'
+    with TestClient(app, headers=WEB) as other:
+        assert other.post(path, json=payload).status_code == 401
+        login(other, account)
+        result = client.post(path, json=payload, headers=csrf(session))
+        assert result.status_code == 200 and PASSWORD not in result.text
+        assert client.cookies.get(auth.COOKIE) is None
+        assert other.get('/api/auth/me').status_code == 401
+    assert client.post('/api/auth/login', json={'login_name': account['login_name'],
+                                                'password': PASSWORD}).status_code == 401
+    assert login(client, {**account, 'password': new})['account']['role'] == role
+
+
+def test_password_change_validation_and_limit(client):
+    account = create_account()
+    session = login(client, account)
+    path = '/api/auth/password'
+    payload = {'current_password': PASSWORD, 'new_password': PASSWORD + '-changed'}
+    assert client.post(path, json=payload).status_code == 403
+    for bad in [{'account_id': 1}, {'new_password': 'short'}, {'new_password': PASSWORD}]:
+        result = client.post(path, json={**payload, **bad}, headers=csrf(session))
+        assert result.status_code == 422 and PASSWORD not in result.text
+    for _ in range(4):
+        result = client.post(path, json={**payload, 'current_password': 'wrong'}, headers=csrf(session))
+        assert result.status_code == 422 and '当前密码不正确' in result.text
+    assert client.post(path, json=payload, headers=csrf(session)).status_code == 429
+    assert client.get('/api/auth/me').status_code == 200
+    assert login(client, account)['account']['id'] == str(account['id'])

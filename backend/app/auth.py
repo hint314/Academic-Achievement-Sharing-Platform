@@ -76,6 +76,12 @@ class Registration(Credentials):
     password: SecretStr = Field(min_length=12, max_length=128)
 
 
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    new_password: SecretStr = Field(min_length=12, max_length=128)
+
+
 class AccountStatus(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     active: bool
@@ -259,6 +265,37 @@ def login(payload: Credentials, request: Request, response: Response):
     if result is None:
         raise HTTPException(401, '用户名或密码错误，或账号不可用')
     return result
+
+
+@router.post('/auth/password', summary='修改本人密码并注销全部会话',
+             **contracts.contract(contracts.Message, 422, 429, access='登录', write=True))
+def change_password(payload: PasswordChange, response: Response, identity=Depends(require_csrf)):
+    consume_attempt('password-change', str(identity.id), 5, LOGIN_WINDOW)
+    current = payload.current_password.get_secret_value()
+    new = payload.new_password.get_secret_value()
+    t = tables()
+    a, c, s = (t[name] for name in ('account', 'account_credential', 'auth_session'))
+    with engine().begin() as db:
+        # 与登录保持相同的加锁顺序。等待期间若已退出、停用或改密，旧会话不能再提交。
+        stored = db.scalar(select(c.c.password_hash).select_from(a.join(c))
+                           .where(a.c.id == identity.id, a.c.active.is_(True)).with_for_update())
+        session = db.scalar(select(s.c.token_hash).where(
+            s.c.account_id == identity.id, s.c.token_hash == identity.token_hash,
+            s.c.expires_at > now()).with_for_update())
+        if not stored or not session:
+            raise HTTPException(401, '登录已失效，请重新登录')
+        if not verify_password(current, stored):
+            audit(db, 'AUTH_PASSWORD_CHANGE', identity.id, identity.id, result='REJECTED')
+        else:
+            if current == new:
+                raise HTTPException(422, '新密码不能与当前密码相同')
+            db.execute(update(c).where(c.c.account_id == identity.id).values(
+                password_hash=password_hash(new), updated_at=now()))
+            db.execute(delete(s).where(s.c.account_id == identity.id))
+            audit(db, 'AUTH_PASSWORD_CHANGE', identity.id, identity.id)
+            response.delete_cookie(COOKIE, path='/api', httponly=True, secure=secure_cookie(), samesite='lax')
+            return {'message': '密码已修改，所有设备已退出登录'}
+    raise HTTPException(422, '当前密码不正确')
 
 
 @router.get('/auth/me', summary='读取当前会话',

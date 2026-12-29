@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChangePassword from '../components/ChangePassword.vue'
 import PersonalDesk from '../components/PersonalDesk.vue'
 import { personal } from '../library'
 import { onMounted, ref } from 'vue'
@@ -30,6 +31,7 @@ onMounted(async () => {
           <dt>账号状态</dt><dd>{{ auth.session.account.active ? '正常' : '已停用' }}</dd>
           <dt>登录有效期至</dt><dd>{{ new Date(auth.session.expires_at).toLocaleString('zh-CN', { hour12: false }) }}</dd>
         </dl>
+        <ChangePassword/>
       </section>
       <section class="account-panel">
         <h2>常用功能</h2>
