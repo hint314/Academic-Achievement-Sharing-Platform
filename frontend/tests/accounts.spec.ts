@@ -24,6 +24,7 @@ test.describe('accounts and permissions on isolated fixtures', () => {
     await expect(page).toHaveURL(/\/login\?next=/)
     if (output) await page.screenshot({ path: join(output, 'login-mobile.png'), fullPage: true })
     await page.getByRole('link', { name: '创建账号', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '创建账号', exact: true })).toBeVisible()
     await page.getByLabel('用户名', { exact: true }).fill('browser_registered')
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByLabel('确认密码', { exact: true }).fill(password + 'wrong')
