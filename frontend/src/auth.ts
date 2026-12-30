@@ -22,7 +22,11 @@ export const auth = reactive<{ session: Session | null; ready: boolean; error: s
 })
 let pending: Promise<void> | null = null
 
-export function clearIdentity() { auth.session = null }
+export const assistantKey = 'aasp.assistant.v1'
+export function clearIdentity() {
+  auth.session = null
+  try { sessionStorage.removeItem(assistantKey) } catch { /* 浏览器可能已禁用存储。 */ }
+}
 
 export async function refreshIdentity() {
   if (pending) return pending

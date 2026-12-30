@@ -526,6 +526,43 @@
         "title": "AdminClaimSummary",
         "type": "object"
       },
+      "Answer": {
+        "properties": {
+          "limited": {
+            "default": false,
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "tool": {
+            "enum": [
+              "find",
+              "read",
+              "overview",
+              "compare",
+              "fulltext"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "message"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
       "ApiError": {
         "properties": {
           "detail": {
@@ -582,6 +619,53 @@
           "source"
         ],
         "title": "Article",
+        "type": "object"
+      },
+      "Ask": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Previous"
+            },
+            "maxItems": 4,
+            "title": "History",
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Ids",
+            "type": "array"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "compare",
+              "fulltext"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pdf": {
+            "default": false,
+            "title": "Pdf",
+            "type": "boolean"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Ask",
         "type": "object"
       },
       "AuditEntry": {
@@ -1357,6 +1441,81 @@
           "venue"
         ],
         "title": "Entry",
+        "type": "object"
+      },
+      "Evidence": {
+        "properties": {
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "title": "Location",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "paper": {
+            "default": false,
+            "title": "Paper",
+            "type": "boolean"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/Passage"
+            },
+            "title": "Passages",
+            "type": "array"
+          },
+          "pmcid": {
+            "default": "",
+            "title": "Pmcid",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "year",
+          "synthetic",
+          "authors",
+          "excerpt"
+        ],
+        "title": "Evidence",
         "type": "object"
       },
       "EvidenceLink": {
@@ -2266,6 +2425,29 @@
         "title": "Parameters",
         "type": "object"
       },
+      "Passage": {
+        "properties": {
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "excerpt",
+          "note"
+        ],
+        "title": "Passage",
+        "type": "object"
+      },
       "PasswordChange": {
         "additionalProperties": false,
         "properties": {
@@ -2409,6 +2591,49 @@
           "items"
         ],
         "title": "PortalList",
+        "type": "object"
+      },
+      "Previous": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Ids",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Question",
+            "type": "string"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "enum": [
+                  "find",
+                  "read",
+                  "overview",
+                  "compare",
+                  "fulltext"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "question",
+          "ids"
+        ],
+        "title": "Previous",
         "type": "object"
       },
       "Progress": {
@@ -7707,6 +7932,112 @@
         },
         "summary": "健康检查",
         "x-access": "公开"
+      }
+    },
+    "/api/me/ai/assistant": {
+      "post": {
+        "operationId": "assistant_api_me_ai_assistant_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "aasp_session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-AASP-Client",
+            "required": true,
+            "schema": {
+              "const": "web",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "登录失败或会话失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "来源、CSRF、角色或资源权限校验失败"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数校验失败"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "请求过于频繁，按 Retry-After 重试"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "外部服务暂不可用"
+          }
+        },
+        "summary": "调用站内工具并返回可追溯的学术回答",
+        "x-access": "登录用户"
       }
     },
     "/api/me/ai/papers/{paper_id}": {

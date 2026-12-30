@@ -37,6 +37,8 @@
 
 现行补充接口包括健康检查、注册登录、会话、本人门户列表、受控预览与编辑、管理员账号。详见[账号](authentication.md)和[认领](claims.md)。页面路由与 API 路由分开维护。
 
+学术助手通过 [独立页面](../frontend/src/views/AssistantView.vue) 调用 POST /api/me/ai/assistant，仅限登录用户。详见[助手契约](specs.md#知源学术助手)。不新增迁移，沿用 103_05 的用量表，统计工具复用既有公开统计快照。工具不能变更业务记录。多篇对比和开放正文问答通过 mode、ids 显式选择，复用助手接口。正文来源和核验见 backend/app/literature.py。
+
 ## 数据与业务约束
 
 | 合并稿概念 | 当前物理对象 | 使用约定 |
