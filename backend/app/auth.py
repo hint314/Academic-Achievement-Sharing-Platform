@@ -349,12 +349,18 @@ def portal_view(portal_id, identity, db):
 @router.get('/admin/accounts', summary='分页查询人工账号',
             **contracts.contract(contracts.Page[contracts.Account], 403, 422, access='管理员'))
 def accounts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+             q: str = Query('', max_length=40), active: bool | None = None,
              identity=Depends(require_admin), db=Depends(connection)):
     t = tables()
     a, c = t['account'], t['account_credential']
-    rows = db.execute(select(a).select_from(a.join(c)).order_by(a.c.id)
+    conditions = []
+    if q.strip():
+        conditions.append(a.c.login_name.contains(q.strip().lower(), autoescape=True))
+    if active is not None:
+        conditions.append(a.c.active == active)
+    rows = db.execute(select(a).select_from(a.join(c)).where(*conditions).order_by(a.c.id)
                       .offset((page - 1) * page_size).limit(page_size)).all()
-    total = db.execute(select(func.count()).select_from(a.join(c))).scalar_one()
+    total = db.execute(select(func.count()).select_from(a.join(c)).where(*conditions)).scalar_one()
     return {'items': [account_view(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 

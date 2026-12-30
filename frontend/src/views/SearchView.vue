@@ -20,6 +20,9 @@ const q = ref(''), kind = ref(''), year = ref(''), sort = ref('newest'), access 
 const field = ref<string[]>([])
 const secondary = ref(false)
 const expanded = ref(false)
+const showMore = ref(false)
+const compact = ref(false)
+const advancedCount = computed(() => [year.value || until.value, access.value, institution.value, source.value].filter(Boolean).length)
 const suggestions = ref<string[]>([])
 let loaded = false
 async function suggestInstitutions() {
@@ -77,6 +80,7 @@ onMounted(loadFields)
 function submitSearch() {
   if (q.value.trim() && !route.query.q && !route.query.sort && sort.value === 'newest') sort.value = 'relevance'
   search()
+  compact.value = !!q.value.trim() && !invalid.value && !advancedCount.value && !kind.value && !field.value.length && !expanded.value
 }
 
 function search() {
@@ -116,6 +120,7 @@ function paginate(target: number) {
 }
 
 function clearFilters() {
+  compact.value = false
   expanded.value = false
   secondary.value = false
   field.value = []
@@ -142,6 +147,8 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   invalid.value = ''
   year.value = param('year_from') || param('year')
   until.value = param('year_to')
+  if (advancedCount.value) showMore.value = true
+  if (advancedCount.value || kind.value || field.value.length || !param('q')) compact.value = false
   sort.value = ['oldest', 'relevance'].includes(param('sort')) ? param('sort') : 'newest'
   if (ranged.value && sort.value === 'relevance') sort.value = 'newest'
   const number = Number(param('page'))
@@ -190,8 +197,13 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
     </div>
     <div class="record-grid">
       <aside class="refine">
-        <header><h2>筛选</h2><button type="button" @click="clearFilters">清空筛选</button></header>
-        <div class="filters">
+        <header>
+          <h2>筛选</h2>
+          <button class="filter-toggle" aria-controls="refinements" :aria-expanded="!compact" @click="compact = !compact">
+            {{ compact ? '展开筛选 ＋' : '收起条件 −' }}
+          </button>
+          <button type="button" @click="clearFilters">清空筛选</button></header>
+        <div class="filters" id="refinements" :class="{ compact }">
           <select v-model="kind" aria-label="成果类型" @change="search()">
             <option value="">全部类型</option>
             <option v-for="(name,key) in typeNames" :key="key" :value="key">{{ name }}</option>
@@ -205,43 +217,51 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
           <FieldPicker id="field-panel" :expanded="expanded" :options="fields" :selected="field"
             :state="fieldState" @retry="loadFields"
             @change="ids => { field = ids; search() }" @close="expanded = false; fieldButton?.focus()" />
-          <section class="dates">
-            <h3>发表年份</h3>
-            <div class="presets">
-              <button v-for="n in [0,3,5,10]" :key="n" type="button" :aria-pressed="n ? Number(year) === thisYear-n+1 && Number(until) === thisYear : !year && !until"
-                @click="preset(n)">{{ n ? '近' + n + '年' : '不限' }}</button>
-            </div>
-            <form class="range" @submit.prevent="search" novalidate>
-              <input v-model="year" aria-label="开始年份" inputmode="numeric" maxlength="4" placeholder="起始">
-              <span>至</span>
-              <input v-model="until" aria-label="结束年份" inputmode="numeric" maxlength="4" placeholder="结束">
-              <button>应用</button>
+          <button class="more-filters" type="button" aria-controls="advanced-filters"
+            :aria-expanded="showMore" @click="showMore = !showMore">
+            {{ showMore ? '收起筛选' : '年份、全文、机构与来源' }}
+            <span v-if="advancedCount"> · {{ advancedCount }} 项</span>
+            <span aria-hidden="true">{{ showMore ? ' −' : ' ＋' }}</span>
+          </button>
+          <div id="advanced-filters" :class="{ opened: showMore }">
+            <section class="dates">
+              <h3>发表年份</h3>
+              <div class="presets">
+                <button v-for="n in [0,3,5,10]" :key="n" type="button" :aria-pressed="n ? Number(year) === thisYear-n+1 && Number(until) === thisYear : !year && !until"
+                  @click="preset(n)">{{ n ? '近' + n + '年' : '不限' }}</button>
+              </div>
+              <form class="range" @submit.prevent="search" novalidate>
+                <input v-model="year" aria-label="开始年份" :aria-invalid="!!invalid" :aria-describedby="invalid ? 'year-error' : undefined" inputmode="numeric" maxlength="4" placeholder="起始">
+                <span>至</span>
+                <input v-model="until" aria-label="结束年份" :aria-invalid="!!invalid" :aria-describedby="invalid ? 'year-error' : undefined" inputmode="numeric" maxlength="4" placeholder="结束">
+                <button>应用</button>
+              </form>
+              <p v-if="invalid" id="year-error" role="alert">{{ invalid }}</p>
+            </section>
+            <label class="availability">全文获取
+              <select v-model="access" aria-label="全文获取" @change="search()">
+                <option value="">不限</option>
+                <option v-for="(name,key) in accessNames" :key="key" :value="key">{{ name }}</option>
+              </select>
+            </label>
+            <form class="origin" @submit.prevent="search">
+              <label>署名机构
+                <input v-model="institution" type="search" maxlength="255" list="institutions"
+                  placeholder="机构名称" @focus="suggestInstitutions">
+                <datalist id="institutions"><option v-for="name in suggestions" :key="name" :value="name" /></datalist>
+              </label>
+              <label>数据来源
+                <input v-model="source" type="search" maxlength="100" list="databases" placeholder="如 OpenAlex">
+                <datalist id="databases"><option value="OpenAlex" /></datalist>
+              </label>
+              <button type="submit" aria-label="应用机构与来源"><span>应用机构与来源</span><span>确定</span></button>
             </form>
-            <p v-if="invalid" role="alert">{{ invalid }}</p>
-          </section>
-          <label class="availability">全文获取
-            <select v-model="access" aria-label="全文获取" @change="search()">
-              <option value="">不限</option>
-              <option v-for="(name,key) in accessNames" :key="key" :value="key">{{ name }}</option>
-            </select>
-          </label>
-          <form class="origin" @submit.prevent="search">
-            <label>署名机构
-              <input v-model="institution" type="search" maxlength="255" list="institutions"
-                placeholder="机构名称" @focus="suggestInstitutions">
-              <datalist id="institutions"><option v-for="name in suggestions" :key="name" :value="name" /></datalist>
-            </label>
-            <label>数据来源
-              <input v-model="source" type="search" maxlength="100" list="databases" placeholder="如 OpenAlex">
-              <datalist id="databases"><option value="OpenAlex" /></datalist>
-            </label>
-            <button type="submit" aria-label="应用机构与来源"><span>应用机构与来源</span><span>确定</span></button>
-          </form>
+          </div>
         </div>
         <RouterLink v-if="stats" class="catalog" to="/overview">全库 {{ stats.total.toLocaleString('zh-CN') }} 项成果 ↗</RouterLink>
       </aside>
       <section aria-label="检索结果">
-        <header><h2 class="list-title">检索结果 <small v-if="!busy && !error">{{ partial && rangeTotal === null ? '至少 ' : '' }}{{ (rangeTotal ?? total).toLocaleString('zh-CN') }} 项</small></h2>
+        <header><h2 class="list-title" aria-live="polite" aria-atomic="true">检索结果 <small v-if="!busy && !error">{{ partial && rangeTotal === null ? '至少 ' : '' }}{{ (rangeTotal ?? total).toLocaleString('zh-CN') }} 项</small></h2>
           <select v-model="sort" aria-label="排序" @change="search()">
             <option v-if="!ranged" value="relevance">相关性优先</option>
             <option value="newest">年份从新到旧</option><option value="oldest">年份从旧到新</option>
@@ -295,7 +315,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   .origin { grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:6px; align-items:end; }
   .refine .filters .origin button { padding:6px 10px; min-height:40px; }
   .origin button span:first-child { display:none; }
-  .discovery-banner h1 { display:none; }
+  .discovery-banner h1 { font-size:22px; margin:0; }
 }
 @media(min-width:761px) { .origin button span:last-child { display:none; } }
 @media(min-width: 901px) {
@@ -337,5 +357,15 @@ header button, header select { color:var(--accent); font-size:14px; padding:8px 
 @media(max-width:760px) {
   .availability { display:flex; align-items:center; justify-content:space-between; }
   .availability select { width:65%; margin:0; }
+}
+.filter-toggle, .filters .more-filters { display:none; }
+#advanced-filters { display:grid; grid-column:1/-1; gap:14px; }
+@media(max-width:760px) {
+  .refine header h2, .refine .filters.compact { display:none; }
+  .refine header .filter-toggle { display:inline-flex; align-items:center; font-weight:600; }
+  .refine .filters .more-filters { display:block; grid-column:1/-1; text-align:center; color:var(--accent); }
+  #advanced-filters:not(.opened) { display:none; }
+  .mode { justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .mode button, .refine header button, .presets button { min-height:40px; }
 }
 </style>

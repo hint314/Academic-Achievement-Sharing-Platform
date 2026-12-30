@@ -63,6 +63,27 @@ function short(name:string) {
   const max=width.value<480?9:width.value<650?13:18
   return name.length>max?name.slice(0,max-1)+'…':name
 }
+// 先放置当前节点的标签，再为其余节点尝试上下两个位置，避免覆盖相邻圆点。
+const labels = computed(() => {
+  const offsets = new Map<string, {x:number; y:number}>()
+  const placed: {x:number; y:number; half:number}[] = []
+  const font = width.value < 480 ? 12 : 14
+  const nodes = points.value
+  for (const n of [...nodes].sort((a,b) => Number(b.id===focus.value)-Number(a.id===focus.value))) {
+    const half = short(n.label || n.name).length * font / 2 + 4
+    const cx = Math.max(half, Math.min(width.value - half, n.x))
+    for (const offset of [n.size + 19, -n.size - 12]) {
+      const cy = n.y + offset - 5
+      if (cy < 11 || cy > height.value-11) continue
+      if (nodes.some(p => p !== n && Math.abs(p.y-cy)<p.size+12 && Math.abs(p.x-cx)<p.size+half)) continue
+      if (placed.some(p => Math.abs(p.y-cy)<font+7 && Math.abs(p.x-cx)<p.half+half)) continue
+      offsets.set(n.id, {x:cx-n.x,y:offset})
+      placed.push({x:cx,y:cy,half})
+      break
+    }
+  }
+  return offsets
+})
 function reset(){scale.value=1;x.value=y.value=0}
 function zoom(z:number){scale.value=Math.max(1,Math.min(3,scale.value+z));if(scale.value===1)reset()}
 let start:{x:number;y:number;id:number}|undefined
@@ -76,6 +97,28 @@ function move(e:PointerEvent){
   const clamp=(value:number,range:number)=>Math.min(range,Math.max(-range,value))
   x.value=clamp(e.clientX-start.x,width.value*(scale.value-1)/2)
   y.value=clamp(e.clientY-start.y,height.value*(scale.value-1)/2)
+}
+function focusNode(index:number) {
+  const node = points.value[index]
+  if (!node) return
+  hover.value = node.id
+  if (scale.value === 1) return
+  // 放大时移动视窗，保证键盘焦点不会落在画布外。
+  const offset = (pos:number, extent:number) => {
+    const range = extent * (scale.value - 1) / 2
+    return Math.max(-range, Math.min(range, (extent / 2 - pos) * scale.value))
+  }
+  x.value = offset(node.x, width.value)
+  y.value = offset(node.y, height.value)
+}
+function navigate(event:KeyboardEvent, index:number) {
+  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return
+  event.preventDefault()
+  const nodes = svg.value?.querySelectorAll<SVGGElement>('g[role=button]')
+  if (!nodes?.length) return
+  const delta = ['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 1
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? nodes.length-1 : (index + delta + nodes.length) % nodes.length
+  nodes[next]?.focus({preventScroll:true})
 }
 let observer:ResizeObserver
 onMounted(()=>{
@@ -98,17 +141,17 @@ watch(()=>props.graph,()=>{hover.value='';reset()})
       <g :transform="'translate('+(width/2+x)+' '+(height/2+y)+') scale('+scale+') translate('+(-width/2)+' '+(-height/2)+')'">
         <line v-for="e in edges" :key="e.a.id+'-'+e.b.id" :x1="e.a.x" :y1="e.a.y" :x2="e.b.x" :y2="e.b.y"
           :class="{near:focus===e.a.id||focus===e.b.id}" :stroke-width=".75+Math.min(2.6,e.weight*(mode==='paper'?2:.4))"/>
-        <g v-for="n in points" :key="n.id" role="button" tabindex="0" :aria-label="n.name" :aria-pressed="n.id===selected"
+        <g v-for="n in points" :key="n.id" role="button" :tabindex="n.id===selected ? 0 : -1" @keydown="navigate($event,n.i)" :aria-label="n.name" :aria-pressed="n.id===selected"
           :class="{dim:!visible.has(n.id)}" :transform="'translate('+n.x+' '+n.y+')'" @click="emit('select',n.id)"
           @keydown.enter.prevent="emit('select',n.id)" @keydown.space.prevent="emit('select',n.id)"
-          @mouseenter="hover=n.id" @mouseleave="hover=''" @focus="hover=n.id" @blur="hover=''">
+          @mouseenter="hover=n.id" @mouseleave="hover=''" @focus="focusNode(n.i)" @blur="hover=''">
           <title>{{ n.name }}</title>
           <rect x="-21" y="-21" width="42" :height="n.size+46" fill="transparent"/>
           <circle v-if="n.id===focus || n.id===selected" :r="n.size+5" fill="none" stroke="var(--accent)"/>
           <circle :r="n.size" :fill="n.i===0?'var(--accent)':tone(n.year)" stroke="var(--ink)" stroke-width=".8"/>
           <path v-if="!n.i" d="M0 -15 3 -3 14 0 3 3 0 15 -3 3 -14 0 -3 -3Z" fill="var(--paper)"/>
           <text v-else-if="mode!=='paper'" y="4" class="number">{{ n.works.length }}</text>
-          <text class="label" :y="n.size+19">{{ short(n.label || n.name) }}</text>
+          <text v-if="labels.has(n.id)" class="label" :x="labels.get(n.id)?.x" :y="labels.get(n.id)?.y">{{ short(n.label || n.name) }}</text>
         </g>
       </g>
     </svg>
@@ -134,15 +177,15 @@ g[role] { cursor:pointer; transition:opacity .2s; }
 g[role]:focus-visible { outline:2px solid var(--accent); }
 .dim { opacity:.35; }
 text { text-anchor:middle; font:14px Georgia,'Songti SC',serif; fill:var(--ink); }
-.label { stroke:var(--paper); stroke-width:5px; paint-order:stroke; stroke-linejoin:round; }
+.label { pointer-events:none; stroke:var(--paper); stroke-width:5px; paint-order:stroke; stroke-linejoin:round; }
 .number { fill:var(--paper); font:bold 13px Georgia,serif; }
 .under,.tools,.scale { display:flex; align-items:center; }
 .under { font-size:13px; color:var(--muted); justify-content:space-between; padding:10px 15px; gap:6px; background:var(--paper); border-top:1px solid var(--line); }
 .scale {gap:10px}
 .scale i { width:76px; height:7px; background:linear-gradient(to right,var(--line),var(--ink)); }
 .tools { border:1px solid var(--line); }
-button { background:var(--paper); border:0; color:var(--ink); padding:6px 10px; min-width:34px; }
+button { background:var(--paper); border:0; color:var(--ink); padding:6px 10px; min-width:44px; min-height:44px; }
 button:hover {background:var(--line)}
-@media(max-width:540px){.label {font-size:12px} .under {padding:8px} .scale i{width:40px} svg{height:510px}}
+@media(max-width:540px){.label {font-size:12px} .under {padding:8px} .scale i{width:22px} .scale{gap:4px} svg{height:clamp(340px,53svh,510px)}}
 @media(prefers-reduced-motion:reduce){line,g[role]{transition:none}}
 </style>

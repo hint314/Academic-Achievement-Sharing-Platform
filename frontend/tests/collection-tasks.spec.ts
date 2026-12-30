@@ -291,7 +291,11 @@ test('暂停、恢复、取消停止、确认停止与失败重试', async ({ pa
   const calls = await openTasks(page, [task('42', 'RUNNING'), task('44', 'FAILED')])
   const row = page.getByRole('article', { name: '任务 42' })
   for (const label of ['暂停', '恢复', '停止', '取消', '停止', '确认停止']) {
-    await row.getByText(label, { exact: true }).click()
+    if (label === '取消') {
+      await expect(row.getByText(label, { exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(row.getByText('停止', { exact: true })).toBeFocused()
+    } else await row.getByText(label, { exact: true }).click()
   }
   await expect(row).toContainText('已停止')
   await page.getByText('重试', { exact: true }).click()

@@ -89,7 +89,12 @@ test.describe('claim workflow on isolated data', () => {
   test('applicant can withdraw an unfinished application', async ({ page }) => {
     await login(page, user)
     await submit(page, withdrawalScholar)
-    await page.getByRole('button', { name: '撤回申请', exact: true }).click()
+    const withdraw = page.getByRole('button', { name: '撤回申请', exact: true })
+    await withdraw.click()
+    await expect(page.getByRole('button', { name: '取消', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(withdraw).toBeFocused()
+    await withdraw.click()
     await page.getByRole('button', { name: '确认撤回申请', exact: true }).click()
     await expect(page.getByTestId('claim-state')).toHaveText('已撤回')
     await expect(page.getByRole('heading', { name: '补充材料', exact: true })).toHaveCount(0)

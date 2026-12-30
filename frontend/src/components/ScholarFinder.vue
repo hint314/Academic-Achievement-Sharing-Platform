@@ -163,7 +163,7 @@ h2 { font:600 20px 'Songti SC',serif; border-bottom:1px solid var(--accent); pad
 .scholar strong { font:500 21px Georgia,'Songti SC',serif; }
 .scholar span,p { color:var(--muted); }
 .scholar a:hover { color:var(--accent); text-decoration:underline; }
-@media(max-width:760px) { h1 { display:none; } }
+@media(max-width:760px) { .discovery-banner h1 { font-size:22px; margin:0 0 8px; } }
 .directory { display:grid; grid-template-columns:minmax(264px,25%) minmax(0,1fr); gap:5vw; margin-top:18px; }
 .directory .finder { margin:0; color:var(--ink); }
 .directory h2 { color:var(--ink); line-height:28px; }
@@ -174,7 +174,7 @@ aside header h2 { border:0; }
 aside header button { color:var(--accent); }
 aside section { border-bottom:1px solid var(--line); padding:18px 0; }
 aside label { display:block; font:600 17px 'Songti SC',serif; margin:0 0 10px; }
-aside input { width:100%; min-width:0; border:1px solid var(--line); padding:10px; background:none; color:inherit; font-size:15px; margin-bottom:6px; }
+aside input { width:100%; min-width:0; border:1px solid var(--line); padding:10px; background:none; color:inherit; font-size:16px; margin-bottom:6px; }
 .apply { width:100%; padding:9px; background:none; border:1px solid var(--accent); color:var(--accent); margin-top:14px; }
 .directory > *, .headline b,.headline strong, dd,.choice,.active button { min-width:0; overflow-wrap:anywhere; }
 .choice,.active button { color:var(--ink); background:none; border:none; }

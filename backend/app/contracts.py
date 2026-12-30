@@ -149,6 +149,11 @@ class ClaimSummary(ClaimReceipt):
     created_at: str
 
 
+class AdminClaimSummary(ClaimSummary):
+    applicant_login: str
+    claimed_institution: str | None
+
+
 class Link(BaseModel):
     label: str
     url: str

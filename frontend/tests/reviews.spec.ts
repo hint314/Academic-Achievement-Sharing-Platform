@@ -193,7 +193,13 @@ test('逐字段标出变化与保护字段，仅看变化项不隐藏保护提�
   await expect(title).toHaveClass(/changed/)
   await expect(year.locator('.before')).toHaveText('2025')
   await expect(year.locator('.after')).toHaveText('2025')
-  await page.getByRole('checkbox', { name: '仅看变化项' }).check()
+  await page.setViewportSize({width:320,height:740})
+  await page.getByText('跳至复核说明',{exact:false}).click()
+  await expect(page.getByLabel('复核说明')).toBeFocused()
+  const changes = page.locator('.changes-only')
+  expect((await changes.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  await changes.click()
+  await expect(page.getByRole('checkbox', { name: '仅看变化项' })).toBeChecked()
   await expect(title).toBeVisible()
   await expect(year).toHaveCount(0)
 
@@ -217,7 +223,9 @@ test('取消不发请求，网络失败后同一确认使用原命令键重放',
   await page.getByRole('button', { name: '查看详情' }).click()
   await page.getByLabel('复核说明').fill('证据不足，保留当前成果版本')
   await page.getByRole('button', { name: '驳回并保留原版' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '驳回并保留原版' })).toBeFocused()
   expect(calls.commands).toHaveLength(0)
 
   calls.offline = true
@@ -246,4 +254,31 @@ test('服务端返回 403 后隐藏数据与全部操作', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('仅管理员')
   await expect(page.getByRole('article')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
+})
+
+test('复核列表等待响应时锁定筛选，完成后按新状态请求', async ({ page }) => {
+  await openReviews(page, [])
+  const status = page.getByLabel('复核状态')
+  const kind = page.getByLabel('复核类型')
+  await expect(status).toBeEnabled()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/admin/reviews?*', async route => {
+    await gate
+    await route.fallback()
+  })
+  await page.getByRole('button', { name:'刷新', exact:true }).click()
+  try {
+    await expect(status).toBeDisabled()
+    await expect(kind).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(kind).toBeEnabled()
+  const next = page.waitForRequest(req => new URL(req.url()).searchParams.get('status') === 'PASSED')
+  await status.selectOption('PASSED')
+  expect(new URL((await next).url()).pathname).toBe('/api/admin/reviews')
+  await expect(status).toBeEnabled()
+  await page.getByText('返回待复核').click()
+  await expect(status).toHaveValue('REVIEW_REQUIRED')
 })

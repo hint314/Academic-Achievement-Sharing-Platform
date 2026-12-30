@@ -15,6 +15,7 @@ const nodes = computed(() => [...new Set(result.value.edges.flatMap(e => [e.from
 </script>
 
 <template>
+  <h1 class="example-heading">合作分析示例</h1>
   <CoauthorGraph />
   <section aria-labelledby="sample-heading" class="demo">
     <h2 id="sample-heading">机构与合作分析 <small>固定样例</small></h2>

@@ -454,6 +454,78 @@
         "title": "AdminClaimDetail",
         "type": "object"
       },
+      "AdminClaimSummary": {
+        "properties": {
+          "applicant_login": {
+            "title": "Applicant Login",
+            "type": "string"
+          },
+          "claimed_institution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed Institution"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "portal_id": {
+            "title": "Portal Id",
+            "type": "string"
+          },
+          "scholar_id": {
+            "title": "Scholar Id",
+            "type": "string"
+          },
+          "scholar_name": {
+            "title": "Scholar Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING_VERIFICATION",
+              "PENDING_REVIEW",
+              "APPROVED",
+              "REJECTED",
+              "WITHDRAWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supplement_requested": {
+            "title": "Supplement Requested",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "version",
+          "portal_id",
+          "scholar_id",
+          "scholar_name",
+          "supplement_requested",
+          "created_at",
+          "applicant_login",
+          "claimed_institution"
+        ],
+        "title": "AdminClaimSummary",
+        "type": "object"
+      },
       "ApiError": {
         "properties": {
           "detail": {
@@ -1984,6 +2056,37 @@
           "page_size"
         ],
         "title": "Page[Achievement]",
+        "type": "object"
+      },
+      "Page_AdminClaimSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminClaimSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[AdminClaimSummary]",
         "type": "object"
       },
       "Page_AuditEntry_": {
@@ -3825,6 +3928,33 @@
             }
           },
           {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 40,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Active"
+            }
+          },
+          {
             "in": "cookie",
             "name": "aasp_session",
             "required": true,
@@ -5565,6 +5695,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
             "in": "cookie",
             "name": "aasp_session",
             "required": true,
@@ -5578,7 +5719,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_ClaimSummary_"
+                  "$ref": "#/components/schemas/Page_AdminClaimSummary_"
                 }
               }
             },

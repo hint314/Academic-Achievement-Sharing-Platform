@@ -9,8 +9,11 @@ const router=useRouter(),route=useRoute()
 const modes:Record<Mode,string>={paper:'论文关联',scholar:'学者合作',institution:'机构合作'}
 const prompts={paper:'输入论文题名或关键词',scholar:'输入学者姓名',institution:'输入排名前 20 的机构名称'}
 const mode=computed<Mode>(()=>route.query.mode==='institution'?'institution':route.query.mode==='scholar'?'scholar':'paper')
+const entry = ref<HTMLInputElement>()
 const term=ref(''),choices=ref<Choice[]>([]),selected=ref(''),error=ref(''),loading=ref(false),retry=ref(0)
 const graph=ref<Graph>()
+const listOnly = ref(false)
+const detailTitle = ref<HTMLElement>()
 const root=computed(()=>graph.value?.nodes[0])
 const year=ref(''),filter=ref('')
 const years=computed(()=>[...new Set(graph.value?.nodes.flatMap(n=>n.works.map(w=>w.year).filter(Boolean)) || [])].sort().reverse())
@@ -58,6 +61,7 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
   let valid=true
   cleanup(()=>{valid=false})
   const type=mode.value
+  listOnly.value=false
   term.value=typeof route.query.q==='string'?route.query.q:''
   choices.value=[];graph.value=undefined;error.value='';filter.value='';year.value='';loading.value=true
   try{
@@ -84,7 +88,7 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
       <h1>学术关系图谱</h1>
       <form role="search" @submit.prevent="submit">
         <svg viewBox="0 0 24 24" width="21" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input v-model="term" type="search" :maxlength="mode==='scholar'?100:200" :aria-label="prompts[mode]" :placeholder="prompts[mode]" required>
+        <input ref="entry" v-model="term" type="search" :maxlength="mode==='scholar'?100:200" :aria-label="prompts[mode]" :placeholder="prompts[mode]" required>
         <button>查找</button>
       </form>
     </header>
@@ -101,10 +105,11 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
       </details>
     </nav>
     <p v-if="loading" role="status" class="notice">正在查找{{ modes[mode] }}…</p>
-    <p v-else-if="error" class="notice" role="alert">{{ error }} <button @click="retry++">重试</button></p>
+    <p v-else-if="error" class="notice" role="alert">{{ error }} <button @click="retry++">重试</button> <button @click="entry?.select()">重新搜索</button></p>
     <section v-else-if="searching" class="matches">
       <h2>选择图谱起点</h2>
-      <p v-if="!choices.length">{{ mode==='institution'?'未匹配到排名前 20 的机构，请尝试英文名称。':'没有匹配项，请换一个关键词。' }}</p>
+      <p role="status" v-if="choices.length">找到 {{ choices.length }} 个候选，请选择一项查看关联。</p>
+      <p v-if="!choices.length" role="status">{{ mode==='institution'?'未匹配到排名前 20 的机构，请尝试英文名称。':'没有匹配项，请换一个关键词。' }}</p>
       <button v-for="c in choices" :key="c.id" @click="open(c.id)"><strong>{{ c.name }}</strong><span>{{ c.hint }}</span> ↗</button>
     </section>
     <template v-else-if="shown && active && root">
@@ -116,16 +121,20 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
         <select v-model="year" aria-label="合作年份"><option value="">全部年份</option><option v-for="v in years" :key="String(v)" :value="String(v)">{{ v }}</option></select>
         <input type="search" aria-label="筛选共同论文" placeholder="筛选共同论文题名" v-model="filter">
       </div>
-      <div class="workspace">
-        <div class="drawing">
+      <div v-if="shown.nodes.length > 1" class="graph-summary">
+        <span aria-live="polite">{{ shown.nodes.length }} 个节点 · {{ shown.edges.length }} 条关联</span>
+        <button :aria-expanded="!listOnly" aria-controls="network" @click="listOnly=!listOnly">{{ listOnly ? '显示图谱' : '仅看列表' }}</button>
+      </div>
+      <div class="workspace" :class="{ 'list-only': listOnly && shown.nodes.length > 1 }">
+        <div id="network" v-show="!listOnly || shown.nodes.length <= 1" class="drawing">
           <RelationCanvas v-if="shown.nodes.length>1" :graph="shown" :mode="mode" :selected="active.id" @select="selected=$event"/>
           <p v-else class="notice">当前范围内没有找到关联记录。<button v-if="year || filter" @click="year='';filter=''">清空条件</button></p>
         </div>
-        <aside aria-live="polite">
+        <aside>
           <div class="selection-title">{{ isRoot?'图谱起点':mode==='paper'?'关联论文':mode==='scholar'?'合作学者':'合作机构' }}
             <button v-if="!isRoot" @click="selected=root.id">返回起点</button>
           </div>
-          <h3>{{ active.name }}</h3>
+          <h3 ref="detailTitle" tabindex="-1" aria-live="polite" aria-atomic="true">{{ active.name }}</h3>
           <p v-if="mode==='paper'">{{ [active.year,active.evidence].filter(Boolean).join('　·　') }}</p>
           <p v-else>{{ mode==='institution' && !isRoot ? '与起点重合的论文' : active.evidence }}　{{ active.works.length }} 篇</p>
           <div class="actions">
@@ -139,12 +148,20 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
             </button>
           </div>
           <div v-else class="indexes">
+            <template v-if="shown.nodes.length > 1">
+              <h4>{{ mode === 'scholar' ? '合作学者' : '合作机构' }}　{{ shown.nodes.length - 1 }}</h4>
+              <button v-for="node in shown.nodes.slice(1)" :key="node.id"
+                :aria-pressed="selected === node.id" @click="selected = node.id">
+                {{ node.name }} · {{ node.works.length }} 篇
+              </button>
+            </template>
             <h4>{{ isRoot?'起点论文':'共同论文' }}</h4>
             <RouterLink v-for="w in active.works" :key="w.id" :to="'/achievements/'+w.id"><span>{{ w.year }}</span>{{ w.title }}</RouterLink>
           </div>
+          <button v-if="!isRoot" class="to-selection" @click="detailTitle?.focus()">定位选中项 ↑</button>
         </aside>
       </div>
-      <p class="scope">{{ shown.scope }} · {{ shown.nodes.length }} 个节点 · {{ shown.edges.length }} 条连线</p>
+      <p class="scope">{{ shown.scope }}</p>
     </template>
   </article>
 </template>
@@ -154,6 +171,7 @@ watch([()=>route.fullPath,retry],async(_,__,cleanup)=>{
 h1,h2,h3,h4 { font-family:Georgia,'Songti SC',serif; margin:0; }
 h1 { font-size:clamp(26px,3vw,36px); letter-spacing:.06em; }
 header,form,nav,.selection-title,.caption,.actions,.matches button { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+form input { min-height:40px; }
 form { flex:0 1 54%; border:1px solid var(--accent); padding:5px 5px 5px 16px; }
 button,input { padding:0; background:none; color:inherit; border:none; }
 form input { flex:1; min-width:0; }
@@ -168,6 +186,12 @@ summary { cursor:pointer; }
 .caption { margin:22px 0 16px; }
 .caption button,.selection-title button { color:var(--accent); flex:none; font-size:14px; }
 h2 { font-weight:500; font-size:clamp(19px,2vw,26px); line-height:1.35; }
+.graph-summary { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:14px; }
+.graph-summary button,.to-selection { color:var(--accent); min-height:44px; text-decoration:underline; text-underline-offset:4px; }
+.workspace.list-only { grid-template-columns:100%; }
+.list-only aside { height:auto; border:0; }
+.list-only .indexes { max-height:none; }
+aside h3 { scroll-margin-top:16px; }
 .workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,30%); border:var(--rule); }
 .filters { display:flex; gap:10px; margin:0 0 14px; }
 .filters input,.filters select { border:var(--rule); width:auto; min-width:0; font-size:14px; padding:7px 10px; background:transparent; }
@@ -192,6 +216,7 @@ h4 { font-size:17px; padding:12px 0; border-bottom:1px solid var(--accent); }
   .workspace {grid-template-columns:100%}
   aside { height:auto; max-height:none; border-left:none; border-top:var(--rule); padding:16px; }
   .indexes { max-height:340px; }
+  .actions,.filters { flex-wrap:wrap; }
 }
 @media(max-width:700px){
   header { display:block; }
@@ -203,4 +228,7 @@ h4 { font-size:17px; padding:12px 0; border-bottom:1px solid var(--accent); }
   .matches button,.caption { flex-wrap:wrap; }
   .matches span { margin:0; }
 }
+.indexes button { min-height:44px; overflow-wrap:anywhere; }
+.indexes button[aria-pressed=true] { background:var(--surface); border-inline-start:3px solid var(--accent); padding-left:10px; }
+.notice button { margin-inline:4px; }
 </style>

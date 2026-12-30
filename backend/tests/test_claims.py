@@ -333,3 +333,33 @@ def test_identical_concurrent_approval_replays_once(owner, admin_client, admin_s
         assert connection.execute(select(func.count()).select_from(log).where(
             log.c.entity_type == 'claim', log.c.entity_id == claim['id'], log.c.action == 'CLAIM_APPROVE',
         )).scalar_one() == 1
+
+
+def test_admin_directory_filters_across_pages_and_keeps_personal_lists_private(owner, admin_client):
+    client, account = owner
+    login_name = account['login_name']
+    disabled = create_account(active=False)
+    accounts = '/api/admin/accounts'
+    for record, active in [(account, True), (disabled, False)]:
+        params = {'q': record['login_name'].upper(), 'active': active}
+        data = admin_client.get(accounts, params=params).json()
+        assert data['total'] == 1 and data['items'][0]['id'] == str(record['id'])
+        assert admin_client.get(accounts, params={**params, 'active': not active}).json()['total'] == 0
+    assert admin_client.get(accounts, params={'q': '%'}).json()['total'] == 0
+    assert admin_client.get(accounts, params={'q': 'x'*41}).status_code == 422
+    url = '/api/admin/claims'
+    claims_for_user = [submit(client), submit(client)]
+    pages = [admin_client.get(url, params={'q': login_name, 'page_size': 1, 'page': n,
+                                         'status': 'PENDING_VERIFICATION'}).json() for n in (1, 2)]
+    assert [page['total'] for page in pages] == [2, 2]
+    assert {page['items'][0]['id'] for page in pages} == {item['id'] for item in claims_for_user}
+    row = pages[0]['items'][0]
+    assert row['applicant_login'] == login_name and row['claimed_institution'] == 'Fixture university'
+    for q in [row['scholar_name'], 'Fixture university', 'Fixture applicant']:
+        assert admin_client.get(url, params={'q': q}).json()['total'] > 0
+    assert admin_client.get(url, params={'q': '%'}).json()['total'] == 0
+    assert admin_client.get(url, params={'q': 'a'*101}).status_code == 422
+    assert not {'contact', 'materials', 'internal_note'} & row.keys()
+    assert 'applicant_login' not in client.get('/api/me/claims').text
+    for path in [accounts, url]:
+        assert client.get(path, params={'q': login_name}).status_code == 403

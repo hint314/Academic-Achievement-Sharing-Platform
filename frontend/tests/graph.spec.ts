@@ -13,7 +13,7 @@ test('只计算与起点重合的不同论文',()=>{
   const data=collaboration([{id:'a',name:'A',works:[work,work]},{id:'b',name:'B',works:[work,work,match]},{id:'c',name:'C',works:[match]}],'')
   expect(data.edges).toEqual([{a:'a',b:'b',weight:1}])
 })
-for(const width of [1360,390]){
+for(const width of [1360,390,320]){
   test('起点检索、选点、缩放、切换与筛选 '+width,async({page})=>{
     await page.setViewportSize({width,height:900})
     await page.route('**/api/**',route=>{
@@ -31,10 +31,23 @@ for(const width of [1360,390]){
     await expect(page.locator('aside h3')).toHaveText(match.title)
     await page.getByLabel('放大图谱').click()
     await expect(page.getByLabel('重置图谱')).toHaveText('150%')
+    const nodes = page.locator('svg [role=button]')
+    await nodes.first().press('ArrowRight')
+    await expect(nodes.nth(1)).toBeFocused()
+    await expect(nodes.nth(1)).toBeInViewport()
+    await nodes.nth(1).press('Enter')
+    await page.getByText('仅看列表').click()
+    await expect(page.locator('.stage')).toBeHidden()
+    await page.getByText('定位选中项',{exact:false}).click()
+    await expect(page.locator('aside h3')).toBeFocused()
+    await page.getByText('显示图谱').click()
     await page.getByText('以此为起点').click()
     await expect(page.locator('h2')).toHaveText(match.title)
     await page.getByText('学者合作',{exact:true}).click()
     await page.locator('svg [role=button]').nth(1).press('Enter')
+    await expect(page.locator('aside h3')).toHaveText('B')
+    await page.getByText('返回起点').click()
+    await page.locator('.indexes button').first().press('Space')
     await expect(page.locator('aside h3')).toHaveText('B')
     await page.getByText('机构合作',{exact:true}).click()
     await expect(page.locator('.stage line')).toHaveCount(1)

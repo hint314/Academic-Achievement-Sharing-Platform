@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CatalogPanel from '../components/CatalogPanel.vue'
 import PortalRequests from '../components/PortalRequests.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
 import {
@@ -100,7 +100,7 @@ async function load(targetPage = page.value) {
 
 async function openDetail(item: ReviewDetail) {
   const client = props.client
-  if (!client || busy.value) return
+  if (!client || busy.value || loading.value) return
   if (selectedId.value === item.id) {
     selectedId.value = ''; selected.value = null; refreshRequired.value = false; return
   }
@@ -128,6 +128,8 @@ function signature(decision: 'approve' | 'reject') {
   return [item?.id, item?.version, decision, reason.value.trim()].join('|')
 }
 
+const reasonInput = ref<HTMLTextAreaElement[]>([])
+let trigger: HTMLElement | null = null
 function prepareDecision(decision: 'approve' | 'reject') {
   const item = selected.value
   if (!item || !pending.value || busy.value) return
@@ -139,10 +141,14 @@ function prepareDecision(decision: 'approve' | 'reject') {
     error.value = '当前记录存在阻断项，不能批准；请查看原因或驳回。'; return
   }
   error.value = notice.value = ''
+  trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
   confirmation.value = decision
+  nextTick(() => document.querySelector<HTMLButtonElement>('.reviews .confirm-actions .secondary-button')?.focus())
 }
 
 function cancelDecision() {
+  if (busy.value) return
+  nextTick(() => trigger?.focus())
   confirmation.value = ''
   error.value = ''
 }
@@ -222,29 +228,33 @@ watch([admin, () => props.client], () => {
 
 <template>
   <section class="reviews">
-    <CatalogPanel v-if="admin && !denied" />
-    <PortalRequests v-if="admin && !denied" />
     <div class="heading">
       <div><div class="eyebrow">Metadata governance</div><h1>去重与来源复核</h1></div>
       <button v-if="admin && client && !denied" class="secondary-button" :disabled="loading || busy" @click="load()">刷新</button>
+    </div>
+    <div class="review-tools" v-if="admin && !denied">
+      <CatalogPanel />
+      <PortalRequests />
     </div>
     <p v-if="!admin || denied" class="form-error" role="alert">仅管理员可以处理去重与来源复核，请检查登录状态和账号权限。</p>
     <p v-else-if="!client" class="empty">复核服务尚未接入。</p>
     <template v-else>
       <div class="filters">
         <label>复核状态
-          <select v-model="statusFilter">
+          <select v-model="statusFilter" :disabled="loading || busy">
             <option value="">全部状态</option>
             <option v-for="(label, value) in reviewStatusNames" :key="value" :value="value">{{ label }}</option>
           </select>
         </label>
         <label>复核类型
-          <select v-model="kindFilter">
+          <select v-model="kindFilter" :disabled="loading || busy">
             <option value="">全部类型</option>
             <option v-for="(label, value) in reviewKindNames" :key="value" :value="value">{{ label }}</option>
           </select>
         </label>
-        <span class="summary">共 {{ total }} 项</span>
+        <button v-if="kindFilter || statusFilter !== 'REVIEW_REQUIRED'" class="text-button" :disabled="busy || loading"
+          @click="statusFilter='REVIEW_REQUIRED'; kindFilter=''">返回待复核</button>
+        <span class="summary" aria-live="polite" aria-atomic="true">共 {{ total }} 项</span>
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
@@ -253,7 +263,7 @@ watch([admin, () => props.client], () => {
       </p>
       <p v-if="loading && !items.length" class="loading" role="status">正在读取待复核记录…</p>
       <p v-else-if="!items.length && !error" class="empty">当前筛选下没有复核记录。</p>
-      <div v-if="items.length" class="queue">
+      <div v-if="items.length" class="queue" :aria-busy="loading" :inert="loading">
         <article v-for="item in items" :key="item.id" :aria-label="'复核记录 ' + item.id">
           <div class="row">
             <div class="identity">
@@ -265,10 +275,12 @@ watch([admin, () => props.client], () => {
               <span><b>提案：</b>{{ proposedText(item.proposed.title) }}</span>
             </div>
             <span class="badge" :class="item.status">{{ reviewStatusNames[item.status] }}</span>
-            <button class="text-button" :aria-expanded="selectedId === item.id" :disabled="busy"
+            <button class="text-button" :aria-expanded="selectedId === item.id" :disabled="busy || loading"
+              :aria-controls="selectedId === item.id ? 'review-detail' : undefined"
               @click="openDetail(item)">{{ selectedId === item.id ? '收起' : '查看详情' }}</button>
           </div>
-          <div v-if="selectedId === item.id && selected" class="detail">
+          <div v-if="selectedId === item.id && selected" id="review-detail" class="detail">
+            <a v-if="pending" class="jump" href="#review-reason" @click.prevent="reasonInput[0]?.focus()">跳至复核说明 ↓</a>
             <div class="cards">
               <section>
                 <h2>当前规范成果</h2>
@@ -321,13 +333,13 @@ watch([admin, () => props.client], () => {
             </div>
             <template v-if="selected.status === 'REVIEW_REQUIRED'">
               <label class="reason">复核说明
-                <textarea v-model="reason" rows="3" maxlength="1000" placeholder="写明批准或驳回所依据的标识、版本与证据。"></textarea>
+                <textarea ref="reasonInput" id="review-reason" v-model="reason" rows="3" maxlength="1000" placeholder="写明批准或驳回所依据的标识、版本与证据。"></textarea>
               </label>
               <div class="decision">
                 <button class="primary" :disabled="!canApprove" @click="prepareDecision('approve')">{{ approveLabel }}</button>
                 <button class="danger-button" :disabled="!canReject" @click="prepareDecision('reject')">驳回并保留原版</button>
               </div>
-              <section v-if="confirmation" class="confirmation" role="alertdialog" :aria-label="confirmationTitle">
+              <section v-if="confirmation" class="confirmation" role="alertdialog" @keydown.esc.prevent="cancelDecision" :aria-label="confirmationTitle">
                 <h3>{{ confirmationTitle }}</h3>
                 <template v-if="confirmation === 'approve' && selected.kind === 'CANDIDATE_DUPLICATE'">
                   <p>将把 {{ selected.source_name }} 的本次来源追加到成果 #{{ selected.current?.id }} 的来源列表，不修改当前规范字段。</p>
@@ -379,16 +391,23 @@ watch([admin, () => props.client], () => {
 .heading, .row, .decision, .pager { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .heading { justify-content: space-between; }
 .heading h1 { margin-bottom: 0; }
+.review-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:0 16px; }
+.review-tools > :deep(details[open]) { grid-column:1/-1; min-width:0; }
 .filters { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
 .filters label { margin: 0; min-width: 180px; }
 .filters select { display: block; width: 100%; margin-top: 5px; }
-.summary { margin-left: auto; color: #526b64; font-size: 13px; }
-.queue { background: white; border: 1px solid #dce4de; border-radius: 6px; overflow: hidden; font-size: 14px; }
-article { border-top: 1px solid #dfe7e2; }
+.summary { margin-left: auto; color: var(--muted); font-size: 13px; }
+.queue { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 14px; }
+article { border-top: 1px solid var(--line); }
+article:has(.detail) { box-shadow:inset 3px 0 var(--accent); }
+article:has(.detail) .row { background:var(--paper); }
+.queue[aria-busy=true] { opacity:.65; }
+.jump { display:inline-flex; min-height:44px; align-items:center; color:var(--accent); text-decoration:underline; }
+.detail { overflow-wrap:anywhere; }
 article:first-child { border-top: 0; }
 .row { display: grid; grid-template-columns: 1fr 1.8fr auto auto; padding: 18px 24px; gap: 22px; }
 .identity, .comparison { display: grid; gap: 5px; min-width: 0; }
-.identity span, .comparison span, .evidence, small { color: #526b64; }
+.identity span, .comparison span, .evidence, small { color: var(--muted); }
 .badge { font-size: 13px; background: #eef1f3; padding: 3px 10px; border-radius: 4px; }
 .REVIEW_REQUIRED { background: #fff2d9; color: #85541c; }
 .PASSED { background: #e4f3eb; color: #235f58; }
@@ -398,18 +417,18 @@ article:first-child { border-top: 0; }
 .cards section, .result { background: #f4f7f5; border-radius: 5px; padding: 16px; }
 .cards h2 { margin: 0 0 8px; font-size: 16px; }
 .cards p { margin-bottom: 5px; }
-.field-diff { margin-top: 16px; border: 1px solid #dce4de; border-radius: 5px; background: white; }
+.field-diff { margin-top: 16px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
 .diff-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 16px; background: #f4f7f5; }
 .diff-toolbar > div { display: flex; align-items: baseline; gap: 10px; }
 .diff-toolbar h2 { margin: 0; font-size: 16px; }
-.diff-toolbar span { color: #526b64; font-size: 13px; }
+.diff-toolbar span { color: var(--muted); font-size: 13px; }
 .changes-only { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-weight: 600; cursor: pointer; }
 .changes-only input { width: 17px; height: 17px; margin: 0; accent-color: #24776b; }
-.merge-note { margin: 0; padding: 11px 16px; background: #eef5fb; color: #365f80; border-bottom: 1px solid #dce4de; }
+.merge-note { margin: 0; padding: 11px 16px; background: #eef5fb; color: #365f80; border-bottom: 1px solid var(--line); }
 .diff-table { padding: 0 16px 8px; }
 .diff-row { display: grid; grid-template-columns: 80px minmax(0,1.4fr) 24px minmax(0,1.4fr) 130px; gap: 12px; align-items: center; padding: 13px 8px; border-bottom: 1px solid #e5ebe7; }
 .diff-row:last-child { border-bottom: 0; }
-.diff-head { color: #526b64; font-size: 12px; padding-top: 10px; padding-bottom: 8px; }
+.diff-head { color: var(--muted); font-size: 12px; padding-top: 10px; padding-bottom: 8px; }
 .diff-row.changed { background: #fff8e8; }
 .diff-row.protected { background: #fff1e8; }
 .diff-row.applies { box-shadow: inset 3px 0 #24776b; }
@@ -419,7 +438,7 @@ article:first-child { border-top: 0; }
 .diff-row.changed .field-state { background: #ffe4ad; color: #795014; }
 .diff-row.protected .field-state { background: #ffd8c5; color: #843c30; }
 .diff-row.applies .field-state { background: #dcefe7; color: #175d52; }
-.diff-empty { margin: 0; padding: 18px 16px; color: #526b64; }
+.diff-empty { margin: 0; padding: 18px 16px; color: var(--muted); }
 .evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0 4px; font-size: 13px; }
 .issue { background: #e9eef2; padding: 3px 8px; border-radius: 4px; }
 .blocking { margin-top: 14px; padding: 12px 16px; background: #fff2ed; color: #7c352e; border-radius: 5px; }
@@ -433,27 +452,29 @@ article:first-child { border-top: 0; }
 .confirm-list, .protected-confirm ul { margin: 7px 0 0; padding-left: 22px; }
 .no-apply { padding: 10px 12px; background: #eef1f3; border-radius: 4px; }
 .protected-confirm { margin-top: 12px; padding: 11px 13px; background: #fff1e8; color: #74382e; border-radius: 4px; }
-.confirm-meta { color: #526b64; font-size: 13px; }
-.confirm-reason { padding: 10px 12px; background: white; border: 1px solid #dce4de; border-radius: 4px; }
+.confirm-meta { color: var(--muted); font-size: 13px; }
+.confirm-reason { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .confirm-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
 .confirmation .primary.danger { background: #963f36; border-color: #963f36; color: white; }
 .result { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 14px; }
 .result p { width: 100%; margin: 0; }
 .pager { justify-content: center; margin-top: 18px; }
 @media (max-width: 760px) {
+  .filters { gap:8px; }
+  .filters label { min-width:0; flex:1 1 40%; }
   .summary { margin-left: 0; width: 100%; }
   .row { grid-template-columns: minmax(0, 1fr) auto; padding: 16px; gap: 12px; }
   .comparison { grid-column: 1 / -1; grid-row: 2; }
   .badge { justify-self: end; }
-  .row > .text-button { grid-column: 1 / -1; justify-self: start; min-height: 36px; }
+  .row > .text-button { grid-column: 1 / -1; justify-self: stretch; min-height: 44px; border-top:1px solid var(--line); }
   .detail { padding: 4px 16px 20px; }
   .cards { grid-template-columns: 1fr; }
   .diff-row { grid-template-columns: 60px minmax(0, 1fr); gap: 7px 10px; }
   .diff-head { display: none; }
   .diff-row .arrow { display: none; }
   .diff-row .before, .diff-row .after, .diff-row .field-state { grid-column: 2; }
-  .diff-row .before::before { content: '当前：'; color: #526b64; font-weight: 600; }
-  .diff-row .after::before { content: '提案：'; color: #526b64; font-weight: 600; }
+  .diff-row .before::before { content: '当前：'; color: var(--muted); font-weight: 600; }
+  .diff-row .after::before { content: '提案：'; color: var(--muted); font-weight: 600; }
   .decision button { width: 100%; }
   .confirmation { padding: 14px; }
   .confirm-actions button { width: 100%; }

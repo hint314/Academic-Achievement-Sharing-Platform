@@ -44,7 +44,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--defer-reviews', action='store_true',
                         help='暂缓独立人工复核页用例，仍运行账号和认领审核测试')
+    parser.add_argument('--preview', action='store_true', help='通过 Vite 预览已构建的 frontend/dist，运行前请先构建')
     args = parser.parse_args()
+    if args.preview and not (ROOT / 'frontend/dist/index.html').is_file():
+        parser.error('缺少 frontend/dist，请先执行 npm --prefix frontend run build')
     windows = sys.platform == 'win32'
     options = {'creationflags': subprocess.CREATE_NO_WINDOW} if windows else {'start_new_session': True}
     original = db.database_url()
@@ -69,10 +72,11 @@ def main():
         environment.update(AASP_API_TARGET=api_url, AASP_E2E_BASE_URL=ui_url,
                            AASP_ALLOWED_ORIGINS=','.join([ui_url, api_url]), AASP_COOKIE_SECURE='false',
                            AASP_QA_OUTPUT=str(runtime))
+        ui_args = ['preview'] if args.preview else ['--bypass-lock']
         commands = [
             ([sys.executable, '-m', 'uvicorn', 'app.main:app',
               '--host', '127.0.0.1', '--port', str(api_port)], ROOT / 'backend', api_url + '/api/health'),
-            (['node', 'node_modules/vite/bin/vite.js', '--port', str(ui_port), '--bypass-lock'],
+            (['node', 'node_modules/vite/bin/vite.js', *ui_args, '--host', '127.0.0.1', '--port', str(ui_port), '--strictPort'],
              ROOT / 'frontend', ui_url),
         ]
         for index, (command, directory, url) in enumerate(commands):
@@ -94,7 +98,16 @@ def main():
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   encoding='utf-8', errors='replace')
         processes.append(result)
-        output, _ = result.communicate()
+        while True:
+            try:
+                output, _ = result.communicate(timeout=2)
+                break
+            except subprocess.TimeoutExpired:
+                for index, server in enumerate(processes[:2]):
+                    code = server.poll()
+                    if code is not None:
+                        service = ('API', 'Vite')[index]
+                        raise RuntimeError(f'{service} 提前退出，返回码 {code} (0x{code & 0xffffffff:08X})，见 server-{index}.log')
         print(output, end='', flush=True)
         return result.returncode
     finally:

@@ -15,6 +15,16 @@ const back = computed(() => {
 })
 const root = ref<HTMLElement>(), surface = ref<HTMLDivElement>(), canvas = ref<HTMLCanvasElement>()
 const detail = ref<Detail>(), links = ref<FullText>()
+const fontSize = ref(18)
+const chapters = computed(() => blocks.value.flatMap(([kind, text], index) =>
+  kind === 'heading' ? [{ index, text }] : []))
+function jumpToChapter(event: Event) {
+  const picker = event.target as HTMLSelectElement
+  const heading = document.getElementById('chapter-' + picker.value)
+  heading?.focus({ preventScroll: true })
+  heading?.scrollIntoView({ block: 'start' })
+  picker.value = ''
+}
 const file = ref(''), blocks = ref<Block[]>([]), note = ref(''), error = ref('')
 const page = ref(1), count = ref(0), zoom = ref(100), busy = ref(false)
 const keyword = ref(''), match = ref(''), searching = ref(false), expanded = ref(false)
@@ -157,22 +167,22 @@ watch([id,html],load,{immediate:true})
 
 <template>
   <section class="reader" :class="{expanded}" ref="root" @keydown.esc="expanded=false">
-    <nav>
+    <nav aria-label="论文阅读">
       <RouterLink :to="back">← 返回论文</RouterLink>
       <RouterLink v-if="links?.pdf" :to="{query:{...route.query,format:html?'pdf':'html'}}">{{ html ? '阅读 PDF' : 'HTML 全文' }}</RouterLink>
       <a v-if="file" :href="file" :download="'AASP-'+id+'.pdf'">下载 PDF</a>
       <a v-else-if="links?.pdf" :href="'/api'+path+'/pdf'" download>下载 PDF</a>
       <a v-if="links && publicUrl(links.html || links.source)" :href="publicUrl(links.html || links.source)" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
-      <button @click="expanded=!expanded">{{ expanded ? '退出全屏' : '全屏阅读' }}</button>
+      <button :aria-pressed="expanded" @click="expanded=!expanded">{{ expanded ? '退出全屏' : '全屏阅读' }}</button>
     </nav>
     <header v-if="detail">
       <h1>{{ detail.title }}</h1>
       <small>{{ detail.authors.map(a=>a.name).slice(0,6).join(' · ') }} {{ detail.year }} {{ links?.license?.toUpperCase() }}</small>
     </header>
-    <p v-if="error" role="alert">{{ error }} <button @click="load">重试</button></p>
+    <p v-if="error" class="reader-error" role="alert">{{ error }} <button @click="load">重试</button></p>
     <p v-if="busy" role="status">正在读取开放全文…</p>
     <template v-if="!html && count">
-      <div class="tools">
+      <div class="tools" role="group" aria-label="PDF 翻页、缩放与查找">
         <button :disabled="page===1" @click="turn(page-1)">上一页</button>
         <input aria-label="页码" type="number" min="1" :max="count" :value="page"
           @change="turn(Number(($event.target as HTMLInputElement).value)); ($event.target as HTMLInputElement).value=String(page)">
@@ -183,13 +193,23 @@ watch([id,html],load,{immediate:true})
         <button aria-label="放大" :disabled="zoom>=250" @click="zoom+=25">＋</button>
         <form @submit.prevent="find"><input type="search" aria-label="在论文中查找" placeholder="查找正文" v-model="keyword" :disabled="searching"><button :disabled="searching">{{ searching?'查找中…':'查找下一页' }}</button></form>
       </div>
+      <span class="sr-only" role="status">第 {{ page }} 页，共 {{ count }} 页，缩放 {{ zoom }}%</span>
       <small role="status" v-if="match">{{ match }}</small>
-      <div class="sheet" ref="surface"><canvas ref="canvas" :aria-label="'PDF 第 '+page+' 页'"></canvas></div>
+      <div class="sheet" ref="surface" tabindex="0" role="region" aria-label="PDF 页面，可用方向键滚动"><canvas ref="canvas" :aria-label="'PDF 第 '+page+' 页'"></canvas></div>
     </template>
-    <article v-if="html && blocks.length">
+    <div v-if="html && blocks.length" class="reading-tools" role="group" aria-label="正文排版">
+      <select v-if="chapters.length" aria-label="跳至章节" @change="jumpToChapter">
+        <option value="">章节目录</option>
+        <option v-for="c in chapters" :key="c.index" :value="c.index">{{ c.text }}</option>
+      </select>
+      <button :disabled="fontSize <= 16" aria-label="缩小字号" @click="fontSize -= 2">小</button>
+      <output aria-label="正文字号">{{ fontSize }} px</output>
+      <button :disabled="fontSize >= 26" aria-label="放大字号" @click="fontSize += 2">大</button>
+    </div>
+    <article v-if="html && blocks.length" :style="{ '--body-size': fontSize + 'px' }">
       <small>{{ note }}</small>
       <template v-for="([kind,value],i) in blocks" :key="i">
-        <h2 v-if="kind==='heading'">{{ value }}</h2>
+        <h2 v-if="kind==='heading'" :id="'chapter-' + i" tabindex="-1">{{ value }}</h2>
         <p v-else>{{ value }}</p>
       </template>
     </article>
@@ -213,8 +233,26 @@ form { margin-left:auto; }
 .sheet { height:76vh; overflow:auto; padding:12px; background:#d8d7cf; }
 canvas { display:block; margin:auto; box-shadow:0 2px 10px #0002; }
 article { max-width:820px; margin:auto; padding:clamp(16px,4vw,48px); background:#fffdf8; }
-article p { font:18px/1.8 Georgia,serif; white-space:pre-line; }
+.reading-tools {
+  position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px;
+  background:var(--paper); border-bottom:1px solid var(--line); padding:4px 0;
+}
+.reading-tools select { margin-right:auto; min-width:0; max-width:60%; height:40px; color:var(--ink); background:var(--surface); border:1px solid var(--control-edge); }
+.reading-tools button { min-width:40px; min-height:40px; }
+.reading-tools output { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.reader article h2 { scroll-margin-top:64px; overflow-wrap:anywhere; }
+article p { font:var(--body-size)/1.8 Georgia,serif; white-space:pre-line; }
 .expanded header { display:none; }
 .expanded .sheet { height:calc(100dvh - 140px); }
 @media(max-width:600px){nav,.tools {font-size:13px;} form {margin-left:0;} button,input {padding:5px 7px;} }
+.reader-error { padding:18px; background:var(--surface); border-inline-start:3px solid var(--error); color:var(--error); }
+.reader-error button { margin-inline-start:8px; }
+.reader nav a { display:inline-flex; align-items:center; min-height:44px; }
+.reader article { max-width:74ch; }
+.reader article p { overflow-wrap:anywhere; }
+@media(max-width:600px) {
+  .tools :is(button,input) { min-height:40px; }
+  .tools form { width:100%; }
+  .tools input[type=search] { min-width:0; flex:1; }
+}
 </style>

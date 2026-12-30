@@ -11,6 +11,7 @@ for (const width of [390, 1440]) {
     await page.getByLabel('检索关键词').press('Enter')
     await expect(page.getByLabel('检索关键词')).toHaveValue('图神经网络')
     await expect(page.getByLabel('排序')).toHaveValue('relevance')
+    if (width === 390) await page.getByRole('button', { name: '菜单', exact: true }).click()
     await page.getByRole('link', { name: '首页' }).click()
     await page.getByRole('link', { name: '专利', exact: true }).click()
     await expect(page.getByLabel('成果类型')).toHaveValue('patent')

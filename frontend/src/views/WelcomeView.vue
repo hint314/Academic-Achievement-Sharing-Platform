@@ -220,6 +220,7 @@ p { margin: 1.1vw 0 3vw; font-size:clamp(19px,1.65vw,34px); letter-spacing:.34em
 .search-form { align-items:center; margin:0; padding-left:18px; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
 .search-form .primary { padding:12px 2vw; color:var(--paper); transition:background .25s; }
 .search-form:focus-within { outline:1px solid var(--line); outline-offset:5px; }
+.search-form input { min-height:40px; font-size:16px; }
 .search-form input:focus { outline:none; }
 nav { display:flex; margin:14px 0 0 -1.45em; font-size:15px; }
 nav a { padding:10px 1.45em; position:relative; }
