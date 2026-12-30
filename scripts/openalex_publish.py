@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.matching import paper_keys
 from app.search_delta import index_new_records
-from app.collect import SOURCES, TAXONOMY_VERSION, now
+from app.collect import SOURCES, TAXONOMY_VERSION, now, open_abstract
 
 RULE = SOURCES['openalex']['rule']
 
@@ -148,6 +148,7 @@ def publish(db, t, context, batch, uri):
                        publication_type=w['type'], journal_or_conference=w['primary_location']['source']['display_name'])
         payloads.append(dict(title=w['title'], year=w['publication_year'], achievement_type='paper',
                              type_details=details, canonical_key=w['doi'], primary_field_id=fid,
+                             abstract_text=open_abstract(w),
                              publication_status='PUBLISHED', published_at=timestamp, synthetic=False,
                              source_author_names=[a['author']['display_name'] for a in w['authorships']],
                              open_access_status={True: 'OPEN', False: 'CLOSED'}.get(w['open_access']['is_oa'], 'UNKNOWN')))

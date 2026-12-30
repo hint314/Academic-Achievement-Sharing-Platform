@@ -13,7 +13,7 @@ interface Turn {
   question:string; tool:'find'|'read'|'overview'|'compare'|'fulltext'; message:string; limited:boolean; sources:Source[]
 }
 const router = useRouter()
-const labels = {find:'成果检索', read:'摘要精读', overview:'全站统计', compare:'论文对比', fulltext:'全文问答'}
+const labels = {find:'成果检索', read:'论文精读', overview:'全站统计', compare:'论文对比', fulltext:'全文问答'}
 const examples = ['查找题名含 Transformer 的论文', '找 2025 年清华大学的开放获取论文', '全站各类成果有多少？']
 const draft = ref(''), error = ref(''), busy = ref(false), storageIssue = ref(false)
 const selection = ref<Source[]>([])
@@ -116,7 +116,7 @@ async function send() {
         <form @submit.prevent="send">
           <label for="question">{{ turns.length ? '继续追问或换一个主题' : '你想研究什么？' }}</label>
           <div v-if="selection.length" class="hint">
-            <strong>{{ reading ? '全文问答 · 开放许可论文' : '摘要对比 · 已选 ' + selection.length + ' / 3' }}</strong>
+            <strong>{{ reading ? '全文问答 · 开放许可论文' : '论文对比 · 已选 ' + selection.length + ' / 3' }}</strong>
             <label v-if="reading" class="pdf-choice">
               <input type="checkbox" v-model="pdf" :disabled="busy"> 按 PDF 页码查证
             </label>
@@ -151,7 +151,7 @@ async function send() {
               <small>{{ source.synthetic ? '模拟数据 · ' : '' }}{{ source.year || '年份不详' }} · {{ source.authors.join('、') || '作者未列出' }}</small>
               <p v-if="source.note"><strong>AI 解读 · 请核对原文</strong>　{{ source.note }}</p>
               <blockquote v-if="source.excerpt"><small>{{ source.location || '摘要原文节选' }}</small>{{ source.excerpt }}</blockquote>
-              <p v-else-if="turn.tool!=='fulltext' && !source.note">没有公开摘要，仅列出题录。</p>
+              <p v-else-if="turn.tool!=='fulltext' && !source.note">{{ source.pmcid ? '未找到可核实的引文。' : '暂无摘要引文，仅列出题录。' }}</p>
               <template v-for="(part,k) in source.passages" :key="k">
                 <p><strong>AI 解读 · 请核对原文</strong>　{{ part.note }}</p>
                 <blockquote><small>{{ part.location }}</small>{{ part.excerpt }}</blockquote>
@@ -170,7 +170,7 @@ async function send() {
             </section>
           </article>
         </div>
-        <p v-else class="hint">查到成果后可点击题名查看来源。选择 2 至 3 篇对比摘要，或选择一篇询问开放正文。</p>
+        <p v-else class="hint">查到成果后可点击题名查看来源。选择 2 至 3 篇对比，或选择一篇询问开放正文。缺少摘要时会尝试查找开放正文。</p>
       </div>
     </div>
   </section>

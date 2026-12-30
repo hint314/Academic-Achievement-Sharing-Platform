@@ -79,3 +79,5 @@
 ## 开放论文阅读
 
 见 [开放论文阅读](docs/specs.md#开放论文阅读)。阅读接口每次检查 public_condition，禁止使用客户端传入的 URL 下载。二进制 PDF 纳入契约校验。回归运行 backend/tests/test_fulltext.py、frontend/tests/fulltext.spec.ts，生产构建保留同源 JS 格式的 PDF.js worker。
+
+摘要入库由单条与批量路径共用 `collect.open_abstract`，旧投影重放及本地预览见 [云端批次说明](docs/cloud-bulk.md#论文摘要与本地历史演练)。变更时联跑 `backend/tests/test_p075.py` 和 `backend/tests/test_cloud_collect.py`。助手缺摘要时只按站内 DOI 读取许可匹配的开放材料，缓存命中也须重查公开条件。

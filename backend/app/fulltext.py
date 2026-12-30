@@ -76,8 +76,8 @@ def fetch(url, limit, pdf=False):
                         raise ValueError()
                     return bytes(data)
         raise ValueError()
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, '来源暂时不可用、格式不符或文件过大，请稍后重试或访问原站') from None
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(503, '来源暂时不可用、格式不符或文件过大，请稍后重试或访问原站') from exc
     finally:
         SLOTS.release()
 
