@@ -61,6 +61,12 @@
 | 任一待处理状态 | request_materials / 申请人补件 | 状态保留，supplement_requested 依次为 true / false |
 | 任一待处理状态 | 申请人 withdraw | WITHDRAWN |
 
+管理员目录先过滤再统计总数及分页。可选参数 `q` 去除首尾空白，按字面子串匹配，百分号和下划线不作为通配符。
+
+- `GET /api/admin/accounts` 的 `q` 最长 40 字符，匹配登录名。可叠加布尔值 `active`。
+- `GET /api/admin/claims` 的 `q` 最长 100 字符，匹配申请账号、学者姓名、填报姓名或机构，可叠加 `status`。仅管理员列表额外返回申请账号 `applicant_login` 和机构 `claimed_institution`（可为空）。证明材料及联系方式不进入列表，个人申请列表沿用本人范围。
+- 按 [管理员目录测试](../backend/tests/test_claims.py) 核对跨页过滤、特殊字符、参数长度与角色边界，按 [浏览器用例](../frontend/tests/accounts.spec.ts) 核对异常恢复。
+
 审核示例为 `POST /api/admin/claims/81/actions`，请求体 `{"command_key":"example_verify_001","expected_version":"1","action":"verify","reason":"已核对机构署名"}`。成功后取返回的新版本作下一命令的 expected_version。补件未完成时禁止验证通过和审核通过。终态禁止新命令，同键同内容重放返回原命令回执。
 
 验收须覆盖同门户并发申请、审批与撤回竞争、停用申请人、管理员自审、审计失败回滚。审批通过时角色、授权、回执和审计同事务提交。申请人详情不能包含 review_history 和 applicant_login。门户编辑使用完整可编辑字段，未提供 homepage_url 会清空主页。

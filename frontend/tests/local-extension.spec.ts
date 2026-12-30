@@ -13,6 +13,9 @@ async function login(page: Page, name: string) {
 test('移动端筛选、学者检索和合作统计', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
+  const advanced = page.getByRole('button', { name: /年份、全文、机构与来源/ })
+  await expect(advanced).toHaveAttribute('aria-expanded', 'false')
+  await advanced.click()
   await page.getByLabel('数据来源', { exact: true }).fill('OpenAlex')
   await page.getByRole('button', {name:'应用机构与来源'}).click()
   await expect(page).toHaveURL(/source=OpenAlex/)
@@ -112,6 +115,7 @@ test('管理员维护分类、拦截循环并关联辅助领域', async ({ page 
   await expect(panel.getByRole('alert')).toContainText('自身')
   const response = await page.request.get('/api/achievements?q=browser%20fixture%20paper')
   const work = (await response.json()).items[0]
+  await panel.getByText('成果辅助领域与来源撤销').click()
   await panel.getByLabel('成果编号', { exact: true }).fill(work.id)
   await panel.getByText('读取成果').click()
   await panel.getByLabel('辅助领域编号').fill(id)
@@ -119,6 +123,10 @@ test('管理员维护分类、拦截循环并关联辅助领域', async ({ page 
   await expect(status).toContainText('已保存辅助领域')
   await panel.getByText('学者消歧与历史决定').click()
   await expect(panel.getByText('当前页暂无署名记录')).toBeVisible()
+  await panel.getByText('按来源导入').click()
+  await panel.getByLabel('公开元数据 JSON').fill('[{')
+  await expect(panel.getByText(/JSON 格式有误/)).toBeVisible()
+  await expect(panel.getByText('导入并检查重复')).toBeDisabled()
   await panel.getByLabel('登记来源').selectOption({ label: '专利隔离样本 · https://patents.google.com/' })
   await panel.getByLabel('公开元数据 JSON').fill(JSON.stringify([{
     kind: 'patent', title: 'Method for node ranking in a linked database', external_id: 'US6285999B1',

@@ -60,8 +60,8 @@ a:hover { text-decoration:underline; text-underline-offset:4px; }
 summary { padding-top:18px; cursor:pointer; }
 @media(max-width:760px){
  .layout { display:flex; flex-direction:column; gap:30px; }
- aside { display:contents; }
- .portal { order:-1; display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin:0; }
+ aside { min-width:0; }
+ .portal { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin:0 0 24px; }
  .portal h2 { width:100%; }
  header { margin-bottom:24px; padding:20px; }
  header a { display:none; }

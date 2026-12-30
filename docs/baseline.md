@@ -25,7 +25,8 @@
 | POST /claim-applications 及 /{applicationId}/submissions | POST /me/claims | 一次提交即待验证，无独立草稿或二次提交 |
 | GET /claim-applications/{applicationId} | GET /me/claims/{claim_id} | 申请人视图，另有 GET /me/claims |
 | POST /claim-applications/{applicationId}/supplements、/withdrawals | POST /me/claims/{claim_id}/materials、/withdraw | 追加版本或撤回，共用版本与重放规则 |
-| GET /admin/claim-applications、POST /admin/claim-applications/{applicationId}/decisions | GET /admin/claims、POST /admin/claims/{claim_id}/actions | 管理员详情另用 GET /admin/claims/{claim_id} |
+| GET /admin/claim-applications、POST /admin/claim-applications/{applicationId}/decisions | GET /admin/claims、POST /admin/claims/{claim_id}/actions | 队列按 q、status 筛选，管理员摘要含 applicant_login 和 claimed_institution。详情另用 GET /admin/claims/{claim_id} |
+| 管理员账号目录 | GET /admin/accounts | 按 q、active 筛选人工账号，过滤后计数及分页 |
 | GET /statistics/achievements | GET /statistics | 现行仅全库概览，筛选统计见 SPEC |
 | GET /admin/collection-sources、GET/POST /admin/collection-tasks、GET /admin/collection-tasks/{taskId} | 已接入，参数为 {task_id} | 管理员读来源、列表和进度，创建返回 202 |
 | POST /admin/collection-tasks/{taskId}/stops、/retries、/resumptions | 已接入，参数为 {task_id} | 另支持 /pauses，四个动作均校验版本与命令键 |

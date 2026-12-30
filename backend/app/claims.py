@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from . import contracts
@@ -146,8 +146,12 @@ def summary(row, db):
     person = db.execute(select(t['scholar'].c.id, t['scholar'].c.name)
                         .select_from(t['scholar'].join(t['scholar_portal']))
                         .where(t['scholar_portal'].c.id == row.portal_id)).one()
-    return {**acknowledgement(row), 'portal_id': str(row.portal_id), 'scholar_id': str(person.id),
-            'scholar_name': person.name, 'supplement_requested': bool(row.supplement_requested),
+    return claim_summary(row, person.id, person.name)
+
+
+def claim_summary(row, scholar_id, scholar_name):
+    return {**acknowledgement(row), 'portal_id': str(row.portal_id), 'scholar_id': str(scholar_id),
+            'scholar_name': scholar_name, 'supplement_requested': bool(row.supplement_requested),
             'created_at': stamp(row.created_at)}
 
 
@@ -256,17 +260,32 @@ def submit_claim(payload: Submission, response: Response, identity=Depends(auth.
         return {'id': str(claim_id), 'status': 'PENDING_VERIFICATION', 'version': '1'}
 
 
-def list_claims(db, status, page, page_size, identity=None):
-    c = tables()['claim_application']
+def list_claims(db, status, page, page_size, identity=None, q=''):
+    t = tables()
+    c, p, s, a = (t[key] for key in ('claim_application', 'scholar_portal', 'scholar', 'account'))
+    source = c.join(p, p.c.id == c.c.portal_id).join(s, s.c.id == p.c.scholar_id)
+    columns = [c, s.c.id.label('person_id'), s.c.name.label('person_name')]
     conditions = []
+    if identity is None:
+        source = source.join(a, a.c.id == c.c.applicant_id)
+        columns.append(a.c.login_name)
+        if q.strip():
+            conditions.append(or_(*(field.contains(q.strip(), autoescape=True) for field in
+                                    (a.c.login_name, s.c.name, c.c.claimed_name, c.c.claimed_institution))))
     if identity is not None:
         conditions.append(c.c.applicant_id == identity.id)
     if status:
         conditions.append(c.c.status == status)
-    rows = db.execute(select(c).where(*conditions).order_by(c.c.created_at.desc(), c.c.id.desc())
+    rows = db.execute(select(*columns).select_from(source).where(*conditions).order_by(c.c.created_at.desc(), c.c.id.desc())
                       .offset((page - 1) * page_size).limit(page_size)).all()
-    total = db.execute(select(func.count()).select_from(c).where(*conditions)).scalar_one()
-    return {'items': [summary(row, db) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
+    total = db.execute(select(func.count()).select_from(source).where(*conditions)).scalar_one()
+    items = []
+    for row in rows:
+        item = claim_summary(row, row.person_id, row.person_name)
+        if identity is None:
+            item.update(applicant_login=row.login_name, claimed_institution=row.claimed_institution)
+        items.append(item)
+    return {'items': items, 'total': total, 'page': page, 'page_size': page_size}
 
 
 @router.get('/me/claims', summary='本人申请列表',
@@ -283,10 +302,10 @@ def my_claim(claim_id: int, identity=Depends(auth.current_identity), db=Depends(
 
 
 @router.get('/admin/claims', summary='审核队列',
-            **contracts.contract(contracts.Page[contracts.ClaimSummary], 403, 422, access='管理员'))
+            **contracts.contract(contracts.Page[contracts.AdminClaimSummary], 403, 422, access='管理员'))
 def admin_claims(status: Status | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                 identity=Depends(auth.require_admin), db=Depends(connection)):
-    return list_claims(db, status, page, page_size)
+                 q: str = Query('', max_length=100), identity=Depends(auth.require_admin), db=Depends(connection)):
+    return list_claims(db, status, page, page_size, q=q.strip())
 
 
 @router.get('/admin/claims/{claim_id}', summary='管理员申请详情',

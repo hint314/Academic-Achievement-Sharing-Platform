@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { personal, storageError, myPortals } from './library'
 import { auth, signOut } from './auth'
@@ -8,6 +8,35 @@ import './style.css'
 
 const router = useRouter()
 const route = useRoute()
+const titles: Record<string, string> = {
+  welcome: '首页', detail: '成果详情', reader: '全文阅读', scholar: '学者门户',
+  'claim-create': '认领学者门户', graph: '学术关系图谱', overview: '数据概览',
+  login: '登录', register: '注册', account: '我的账号', 'portal-access': '编辑门户',
+  'admin-reviews': '去重与来源复核', 'admin-accounts': '账号管理',
+  'my-claims': '我的认领', 'my-claim': '认领详情', 'admin-claims': '认领审核',
+  'admin-claim': '审核认领申请', 'admin-collection-tasks': '采集任务管理', forbidden: '没有访问权限',
+}
+watchEffect(() => {
+  const title = route.name === 'search' && route.query.finder === '1' ? '学者检索'
+    : route.path === '/examples/cooperation' ? '合作分析示例' : titles[String(route.name)]
+  document.title = title ? title + ' · 知源' : 'AASP · 学术成果分享平台'
+})
+const menuOpen = ref(false)
+const toggle = ref<HTMLButtonElement>()
+const content = ref<HTMLElement>()
+function closeMenu() {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  toggle.value?.focus()
+}
+function leaveHeader(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) menuOpen.value = false
+}
+watch(() => route.fullPath, () => { menuOpen.value = false })
+function skipNavigation() {
+  content.value?.focus({ preventScroll: true })
+  content.value?.scrollIntoView({ block: 'start' })
+}
 const signing = computed(() => route.name === 'login' || route.name === 'register')
 const returnQuery = computed(() => route.name === 'detail' || route.name === 'scholar' || route.name === 'overview' || route.name === 'graph' || Object.keys(route.query).length
   ? { next:route.fullPath } : {})
@@ -25,15 +54,23 @@ async function logout() {
 </script>
 
 <template>
-  <header class="site-header">
-    <RouterLink to="/welcome" class="brand" aria-label="AASP 学术成果分享平台">
+  <a class="skip-nav" href="#content" @click.prevent="skipNavigation">跳至正文</a>
+  <header class="site-header" @keydown.esc="closeMenu" @focusout="leaveHeader">
+    <RouterLink to="/welcome" class="brand" aria-label="知源 · AASP 学术成果分享平台">
       <svg viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <path d="M3 14 20 5l17 9H3ZM5 17h30M5 32h30M2 36h36M9 19v11m7-11v11m8-11v11m7-11v11"/>
       </svg>
       <span>知源</span>
     </RouterLink>
     <RouterLink v-if="signing" class="return-site" to="/">返回成果发现 →</RouterLink>
-    <nav v-else aria-label="主导航">
+    <button v-else ref="toggle" class="nav-toggle" aria-controls="primary-nav" :aria-expanded="menuOpen"
+      @click="menuOpen = !menuOpen">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.6">
+        <path :d="menuOpen ? 'M3 3L15 15M15 3L3 15' : 'M1 3H17M1 9H17M1 15H17'"/>
+      </svg>菜单
+    </button>
+    <nav v-if="!signing" id="primary-nav" aria-label="主导航" :class="{ open: menuOpen }"
+      @click="menuOpen = false">
       <RouterLink to="/welcome">首页</RouterLink>
       <RouterLink :to="discovery" :class="{ current: viewingRecord }">成果发现</RouterLink>
       <RouterLink to="/graph">关系图谱</RouterLink>
@@ -58,6 +95,6 @@ async function logout() {
     </div>
   </header>
   <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
-  <main :class="{ entrance: signing || route.name === 'welcome' }"><RouterView /></main>
+  <main id="content" ref="content" tabindex="-1" :class="{ entrance: signing || route.name === 'welcome' }"><RouterView /></main>
   <footer v-if="!signing && route.name !== 'welcome'">知源 · 学术成果分享平台 <span>Academic Achievement Sharing Platform</span></footer>
 </template>

@@ -51,7 +51,7 @@ watch([() => route.name, () => route.params.id, retry], async ([name, id], _, on
   <div class="research">
     <div role="navigation" aria-label="页面路径" class="trail">
       <RouterLink v-if="personal && route.query.library" :to="{name:'account',query:{tab:route.query.library}}">‹ 返回我的书房</RouterLink>
-      <RouterLink v-else :to="search" aria-label="返回成果发现"><span aria-hidden="true">‹</span> 返回检索</RouterLink>
+      <RouterLink v-else :to="search"><span aria-hidden="true">‹</span> 返回成果发现</RouterLink>
       <template v-if="previous">
         <span aria-hidden="true">/</span>
         <RouterLink :to="previous">{{ previous.name === 'detail' ? '返回成果详情' : '返回学者门户' }}</RouterLink>

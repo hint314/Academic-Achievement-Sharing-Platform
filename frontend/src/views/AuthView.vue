@@ -109,7 +109,7 @@ async function submit() {
               :minlength="registration ? 12 : 1" :autocomplete="registration ? 'new-password' : 'current-password'" required
               autocapitalize="none" spellcheck="false"
               :placeholder="key === 'confirmation' ? '再次输入密码' : registration ? '至少 12 个字符' : '输入密码'"
-              :aria-invalid="!!message(key)" :aria-describedby="message(key) ? key + '-error' : undefined"
+              :aria-invalid="!!message(key)" :aria-describedby="message(key) ? key + '-error' : key === 'password' && error ? 'auth-error' : undefined"
               @focus="touched[key === 'confirmation' ? 'password' : 'username'] = true">
             <button type="button" :aria-controls="key"
               :aria-label="(visible[key] ? '隐藏' : '显示') + (key === 'password' ? '密码' : '确认密码')"
@@ -122,7 +122,7 @@ async function submit() {
           </div>
           <p v-if="message(key)" :id="key + '-error'" role="alert">{{ message(key) }}</p>
         </template>
-        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="error" id="auth-error" role="alert">{{ error }}</p>
         <button type="submit" class="submit">
           {{ busy ? (registration ? '正在创建账号…' : '正在登录…') : registration ? '注册并登录' : '登录' }}
         </button>
@@ -159,12 +159,12 @@ input[aria-invalid=true] { border-color:var(--error); }
 .switch a { color:var(--accent); text-decoration:underline; text-underline-offset:5px; padding:8px 0; }
 @media(max-width:760px) {
   .auth-page { display:block; min-height:0; }
-  .fresco-panel { height:clamp(96px,19svh,180px); background-position:center 53%; }
+  .fresco-panel { height:clamp(84px,14svh,128px); background-position:center 53%; }
   .fresco-panel::after { inset:10px; }
-  form { width:min(86%,410px); padding:32px 0; }
+  form { width:min(86%,410px); padding:24px 0; }
   h1 { margin-bottom:22px; font-size:32px; }
   label { margin:16px 0 6px; }
-  .submit { margin-top:24px; }
+  .submit { margin-top:20px; }
   .switch { margin-top:18px; }
 }
 @media(max-height:660px) and (max-width:760px) { .fresco-panel { display:none; } }

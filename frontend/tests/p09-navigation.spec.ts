@@ -30,6 +30,7 @@ for (const role of ['ANONYMOUS', 'USER', 'SCHOLAR', 'ADMIN']) {
     })
     await page.goto('/forbidden')
     await expect(page.locator('.account-nav')).toBeVisible()
+    await page.getByRole('button', { name: '菜单', exact: true }).click()
     if (role === 'ADMIN') {
       await menu(page).click()
       await expect(page).toHaveURL(/\/admin\/reviews$/)
@@ -64,6 +65,7 @@ test('隔离库 · 实际登录后通过主导航访问复核列表，核对 401
     await page.getByRole('button', { name: '登录', exact: true }).click()
     if (name === AASP_E2E_USER) {
       await expect(page).toHaveURL(/\/forbidden$/)
+      await page.getByRole('button', { name: '菜单', exact: true }).click()
       await expect(menu(page)).toHaveCount(0)
       expect((await page.request.get('/api/admin/reviews')).status()).toBe(403)
       await capture(page, 'forbidden')
@@ -72,6 +74,7 @@ test('隔离库 · 实际登录后通过主导航访问复核列表，核对 401
       await page.goto('/login')
     } else {
       await expect(page).toHaveURL(/\/account$/)
+      await page.getByRole('button', { name: '菜单', exact: true }).click()
       const response = page.waitForResponse(r => isList(r.url()))
       await menu(page).click()
       const list = await response
@@ -132,6 +135,7 @@ test('390px · 多领域检索、来源、门户分类和返回路径', async ({
   await page.getByText('返回学者门户').click()
   await expect(page.getByRole('button', { name: /论文/ })).toHaveAttribute('aria-pressed', 'true')
   await fits(page)
+  await page.getByRole('button', { name: '菜单', exact: true }).click()
   await page.getByRole('navigation', { name: '主导航' }).getByText('成果发现').click()
   await expect(page.getByText('第 2 页')).toBeVisible()
   expect([...new URL(page.url()).searchParams]).toEqual([...new URLSearchParams(query)])

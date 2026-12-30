@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
 import {
@@ -19,6 +19,17 @@ const running = computed(() => tasks.value.filter(needsUpdate).length)
 const busy = ref(false), loading = ref(false)
 const error = ref(''), notice = ref(''), pollError = ref('')
 const expanded = ref(''), stopping = ref('')
+let stopTrigger: HTMLElement | null = null
+function askStop(id: string, event: Event) {
+  stopTrigger = event.currentTarget as HTMLElement
+  stopping.value = id
+  nextTick(() => stopTrigger?.closest('article')?.querySelector<HTMLButtonElement>('.confirm .secondary-button')?.focus())
+}
+function cancelStop() {
+  if (busy.value) return
+  stopping.value = ''
+  stopTrigger?.focus()
+}
 const creating = ref(false), source = ref(''), query = ref(''), limit = ref(10)
 let requestKey = ''
 let timer: number | undefined
@@ -239,7 +250,7 @@ function toggleDetails(task: CollectionTask) {
           <option v-for="(name, code) in statusNames" :key="code" :value="code">{{ name }}</option>
         </select>
         <button v-if="sourceFilter || statusFilter" class="text-button" @click="resetFilters">重置</button>
-        <span class="summary">在线任务 {{ visible.length }} 项 · {{ updated ? '上次同步 ' + updated : '尚未同步' }}
+        <span class="summary"><span aria-live="polite" aria-atomic="true">在线任务 {{ visible.length }} 项</span> · {{ updated ? '上次同步 ' + updated : '尚未同步' }}
           <span v-if="!online"> · 网络离线，已暂停刷新</span>
           <span v-else-if="failures"> · {{ interval }} 秒后重试</span>
           <span v-else-if="running"> · 每 {{ interval }} 秒刷新活动任务</span>
@@ -270,16 +281,16 @@ function toggleDetails(task: CollectionTask) {
               <button class="text-button" :aria-expanded="expanded === t.task_id" :disabled="busy || loading"
                 @click="toggleDetails(t)">{{ expanded === t.task_id ? '收起' : '详情' }}</button>
               <button v-for="a in actions[t.status]" :key="a" class="text-button" :class="{ danger: a === 'stops' }"
-                :disabled="busy || loading" @click="a === 'stops' ? stopping = t.task_id : submit({ task: t, action: a })">{{ actionNames[a] }}</button>
+                :disabled="busy || loading" @click="a === 'stops' ? askStop(t.task_id, $event) : submit({ task: t, action: a })">{{ actionNames[a] }}</button>
             </div>
           </div>
           <div v-if="t.error_code || t.status === 'FAILED'" class="issue">
             #{{ t.task_id }} · {{ taskHint(t) }} <code>{{ t.error_code }}</code>
           </div>
-          <div v-if="stopping === t.task_id" class="confirm">
+          <div v-if="stopping === t.task_id" class="confirm" @keydown.esc.prevent="cancelStop">
             停止任务 #{{ t.task_id }} 后将无法恢复。确定停止吗？
             <button class="danger-button" :disabled="busy || loading" @click="submit({ task: t, action: 'stops' })">确认停止</button>
-            <button class="secondary-button" @click="stopping = ''">取消</button>
+            <button class="secondary-button" @click="cancelStop">取消</button>
           </div>
           <div v-if="expanded === t.task_id" class="breakdown">
             <span>运行批次 {{ t.run_id ?? '暂无' }}</span>
@@ -330,7 +341,7 @@ progress { display: block; width: 100%; height: 9px; margin-top: 4px; accent-col
   .titles { display: none; }
   .badge { justify-self: end; }
   .controls, .progress { grid-column: 1 / -1; max-width: none; }
-  .controls button { min-height: 36px; }
+  .controls button { min-height: 44px; }
   .breakdown, .confirm, .issue { margin-inline: 18px; }
 }
 </style>

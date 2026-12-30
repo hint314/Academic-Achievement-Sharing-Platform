@@ -34,3 +34,33 @@ test('个人书房按账号隔离，收藏可移动，历史去重，关注可�
   await expect(page.getByText('收藏夹里还没有成果')).toBeVisible()
   await expect(page.getByRole('button',{name:/浏览历史/})).toContainText('0')
 })
+
+for (const width of [320, 1440]) {
+  test('书房长列表分段、检索恢复与取消返焦 ' + width, async ({page}) => {
+    await page.setViewportSize({width,height:780})
+    await page.route('**/api/auth/me', r=>r.fulfill({json:{account:{id:'11',login_name:'研究者',role:'USER'}}}))
+    await page.route('**/api/me/portals', r=>r.fulfill({json:{items:[]}}))
+    await page.addInitScript(() => {
+      const saved = Array.from({length:23}, (_,i) => ({
+        id:String(i+1), kind:'paper', title:'成果第'+(i+1)+'篇'+'X'.repeat(90), folder:'默认收藏夹', time:1,
+      }))
+      localStorage.setItem('aasp.library.v1.11',JSON.stringify({saved,history:[],following:[],folders:['默认收藏夹']}))
+    })
+    await page.goto('/account')
+    const rows = page.locator('.room article')
+    await expect(rows).toHaveCount(10)
+    await page.getByText('再显示 10 条').click()
+    await expect(rows).toHaveCount(20)
+    await expect(rows.nth(10).locator('h2 a')).toBeFocused()
+    await page.getByLabel('搜索收藏夹').fill('第23篇')
+    await expect(rows).toHaveCount(1)
+    await page.getByText('清除搜索').click()
+    await expect(rows).toHaveCount(10)
+    const create = page.getByText('＋ 新建收藏夹')
+    await create.click()
+    await expect(page.getByLabel('收藏夹名称')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(create).toBeFocused()
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

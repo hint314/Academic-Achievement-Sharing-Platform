@@ -5,6 +5,7 @@ export const statusNames: Record<ClaimStatus, string> = {
 export interface ClaimSummary {
   id: string; portal_id: string; scholar_id: string; scholar_name: string; status: ClaimStatus
   version: string; supplement_requested: boolean; created_at: string
+  applicant_login?: string; claimed_institution?: string | null
 }
 export interface Material {
   version: number; created_at: string; note: string; links: { label: string; url: string }[]

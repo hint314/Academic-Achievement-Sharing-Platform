@@ -43,7 +43,8 @@ async function submit() {
         <label for="claimed-name">申请姓名</label><input id="claimed-name" v-model="claimedName" required minlength="2" maxlength="100" autocomplete="name">
         <label for="claimed-institution">所属机构</label><input id="claimed-institution" v-model="institution" required minlength="2" maxlength="255" autocomplete="organization">
         <label for="claim-contact">联系邮箱</label><input id="claim-contact" v-model="contact" type="email" required maxlength="254" autocomplete="email">
-        <label for="claim-note">认领说明</label><textarea id="claim-note" v-model="note" required minlength="10" maxlength="5000" rows="5" placeholder="说明你与此学者记录、机构及成果的关联"></textarea>
+        <label for="claim-note">认领说明</label><textarea id="claim-note" aria-describedby="note-length" v-model="note" required minlength="10" maxlength="5000" rows="5" placeholder="说明你与此学者记录、机构及成果的关联"></textarea>
+        <p id="note-length" class="form-hint">至少 10 个字符，已填写 {{ note.length }} / 5000。</p>
         <label for="claim-links">证明链接</label><textarea id="claim-links" v-model="urls" required rows="3" aria-describedby="links-hint" placeholder="https://…"></textarea>
         <p id="links-hint" class="form-hint">填写 1–5 个 HTTPS 链接，每行一个，例如机构人员页、公开个人主页或可核验的成果页面。</p>
         <button type="submit" class="primary">{{ saving ? '正在提交…' : '提交认领申请' }}</button>
