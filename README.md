@@ -1,28 +1,40 @@
-![知源 · AASP 学术成果分享平台](docs/aasp-banner.svg)
+[![知源 · AASP 学术成果分享平台](docs/aasp-banner.svg)](https://1.92.139.253/)
 
 <p align="center">
-  <a href="#本机启动"><strong>本机启动</strong></a> · <a href="#功能演示">功能演示</a> · <a href="#开发导航">开发</a> · <a href="#验证">验收</a> · <a href="#常见问题">排障</a>
+  <strong><a href="https://1.92.139.253/">找成果</a></strong> · <a href="https://1.92.139.253/?finder=1">找学者</a> · <a href="https://1.92.139.253/graph">看图谱</a> · <a href="https://1.92.139.253/overview">看统计</a>
 </p>
 
-**知源 · 学术成果分享平台（AASP）** 汇集公开学术成果。访客可以从一篇论文找到作者、合作关系和署名机构，学者可以认领门户、补录成果，管理员负责核实来源、审核归属和追踪变更。
+**知源（AASP）** 收录论文、专利、科研项目和获奖成果。从一项成果找到作者与署名机构，或从学者门户了解其研究方向和合作网络。
 
-- **体验**　[启动本地服务](#本机启动) → [导入一篇论文](#导入首条真实样本) → [浏览成果与学者](#功能演示)
-- **开发**　[团队协作规范](团队协作规范.md) · [AI 开发约定](AGENTS.md) · [接口契约](docs/openapi.json) · [前端指南](frontend/README.md)
-- **验收**　[检索盲标与机构排名](docs/p03-p0.md) · [人工修正与提示词对照](docs/p03-acceptance.md) · [持续集成](https://github.com/hint314/Academic-Achievement-Sharing-Platform/actions/workflows/verify.yml)
+**公网访问**　[https://1.92.139.253/](https://1.92.139.253/)<br>
+访客可直接检索，无需安装或登录。已有账号可[登录知源](https://1.92.139.253/login)，首次使用可[注册普通账号](https://1.92.139.253/register)。
 
-<details>
-<summary><strong>界面预览</strong>　成果详情与移动端学者门户</summary>
+[本机启动](#本机启动) · [开发导航](#开发导航) · [验证](#验证) · [常见问题](#常见问题)
 
-<p align="center">
-  <img src="开发日志/p09-v2/p09-detail-1366.png" width="74%" alt="桌面端成果详情，展示作者、来源与摘要">
-  <img src="开发日志/p09-v2/p09-scholar-390.png" width="22.5%" alt="手机端学者门户，展示学者信息和成果列表">
-</p>
+## 检索示例
 
-[成果检索](开发日志/p11/search-1366.png) · [成果详情](开发日志/p09-v2/p09-detail-1366.png) · [学者门户](开发日志/p09-v2/p09-scholar-390.png) · [采集管理](开发日志/p10-v2/collection-desktop.png) · [成果复核](开发日志/p09-v2/p09-reviews.png)
+**[查看诺贝尔奖获奖成果 →](https://1.92.139.253/?q=Nobel&achievement_type=award)**
 
-截图来自阶段联调记录，实际界面以当前分支为准。
+1. 打开示例，页面已填入 `Nobel` 并选中「获奖」。按年份从新到旧排列，点击一条标题，查看年份和来源。
+2. 回到列表，点「清空筛选」，输入另一项成果的题名或学者姓名。可按领域、年份、全文获取方式、署名机构和来源缩小范围。手机上可展开「年份、全文、机构与来源」。
+3. 要区分同名作者，切换到[找学者](https://1.92.139.253/?finder=1)，再按署名机构或研究领域筛选，进入学者门户查看公开成果。
 
-</details>
+**按类型浏览**　[论文](https://1.92.139.253/?achievement_type=paper) · [专利](https://1.92.139.253/?achievement_type=patent) · [科研项目](https://1.92.139.253/?achievement_type=project) · [获奖](https://1.92.139.253/?achievement_type=award)
+
+截至 2026 年 12 月 30 日，公开检索共返回 **1,000,004 项**，其中论文 905,016 项、专利 76,413 项、科研项目 18,223 项、获奖 352 项。当前数量以[数据概览](https://1.92.139.253/overview)为准。公开条目可查看题录，全文获取取决于来源许可。
+
+## 功能演示
+
+[![知源线上关系图谱，围绕一篇图神经网络综述查看关联论文与详情](docs/graph-preview.png)](https://1.92.139.253/graph)
+
+打开[关系图谱](https://1.92.139.253/graph)，选择「论文关联」「学者合作」或「机构合作」。点选节点查看对应条目，手机上也可以切换到「仅看列表」。
+
+- **访客**　浏览公开成果和学者门户，在[数据概览](https://1.92.139.253/overview)查看年度分布、研究领域与机构排名。
+- **注册用户**　登录后使用[我的书房](https://1.92.139.253/account)。在学者门户发起认领，通过[我的认领](https://1.92.139.253/claims)跟进申请、补件或撤回。
+- **已获授权的学者**　在本人门户维护简介、研究兴趣和主页，申请补录成果或纠正归属。
+- **管理员**　核对认领证据、复核成果和管理账号。普通注册不会取得管理权限。
+
+**读图提示**　机构排名排除模拟成果，同一成果在每家署名机构只计一次。学者合作网络仅展示至少有两项共同成果的连线。概览页另有标记为「固定样例」的许可撤回演示。
 
 ## 本机启动
 
@@ -80,17 +92,9 @@ Pop-Location
 .\scripts\stop-local.cmd
 ```
 
-## 功能演示
+## 本地账号与审核演练
 
-| 角色 | 建议操作 | 可以核对的结果 |
-| :--- | :--- | :--- |
-| 访客 | [成果发现](http://127.0.0.1:5173/) → 组合筛选 → 成果详情 → 点击作者 | 来源、更新时间、公开成果和学者合作网络 |
-| 访客 | [数据概览](http://127.0.0.1:5173/overview) → 查看排名 | 类型、年度、主领域分布和机构排名 |
-| 注册用户 | 学者门户 → 认领此门户 → [我的认领申请](http://127.0.0.1:5173/claims) | 申请进度、补件和撤回 |
-| 获授权学者 | [我的账号](http://127.0.0.1:5173/account) → 已授权门户 | 修改简介、兴趣和主页，提交成果补录或纠错申请 |
-| 管理员 | [认领审核](http://127.0.0.1:5173/admin/claims) · [成果复核](http://127.0.0.1:5173/admin/reviews) · [账号管理](http://127.0.0.1:5173/admin/accounts) | 核验证据、处理候选重复和来源变更、管理账号状态 |
-
-**读图提示**　机构排名排除模拟成果，同一成果在每家署名机构只计一次。学者合作网络仅展示至少有两项共同成果的连线。概览页另有标记为「固定样例」的许可撤回演示。
+以下步骤仅用于本机开发库，线上访客无需执行。
 
 ### 账号与管理员
 
@@ -139,15 +143,19 @@ Pop-Location
 
 ## 开发导航
 
-| 开发环节 | 代码入口 | 说明与样例 |
-| :--- | :--- | :--- |
-| 页面与路由 | [Vue 3 + TypeScript](frontend/src/App.vue) · [路由](frontend/src/router/index.ts) · [API 客户端](frontend/src/api.ts) | [前端调试](frontend/README.md) · [采集页面交接](docs/p10-collection-handoff.md) |
-| 接口与数据库 | [FastAPI 入口](backend/app/main.py) · [迁移目录](backend/migrations/) | [设计基线](docs/baseline.md) · [模块 SPEC](docs/specs.md) · [OpenAPI](docs/openapi.json) |
-| 采集与导入 | [在线采集](backend/app/collect.py) · [批量导入](backend/app/batch_import.py) | [论文采集](docs/collection-03.md) · [多分片对账](docs/p04-phase3-import.md) · [任务响应](docs/examples/task.json) |
-| 清洗与复核 | [质量规则](backend/app/quality.py) · [候选匹配](backend/app/matching.py) · [复核](backend/app/reviews.py) | [质量联调](docs/p05-quality.md) · [分类样例](docs/examples/catalog.json) |
-| 检索与统计 | [成果查询](backend/app/search.py) · [学者与机构](backend/app/discovery.py) · [统计快照](backend/app/statistics.py) | [检索设计](docs/p07-search.md) · [准确率验收](docs/p03-p0.md) |
+从[文档中心](docs/README.md)按任务找资料。提交改动前先读[团队协作规范](团队协作规范.md)和 [AI 开发约定](AGENTS.md)。
 
-**团队协作**　[Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues) · [待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls) · [阶段记录](docs/implementation.md) · [第一阶段分工](docs/parallel.md) · [日志模板](开发日志/_模板.md) · [填写示例](开发日志模板.md)
+- **页面和交互**　[应用入口](frontend/src/App.vue) · [路由](frontend/src/router/index.ts) · [API 客户端](frontend/src/api.ts) · [前端指南](frontend/README.md)
+- **服务和数据**　[FastAPI](backend/app/main.py) · [数据库迁移](backend/migrations/) · [设计基线](docs/baseline.md) · [模块 SPEC](docs/specs.md) · [OpenAPI](docs/openapi.json)
+- **团队协作**　[Issues](https://github.com/hint314/Academic-Achievement-Sharing-Platform/issues) · [待审 PR](https://github.com/hint314/Academic-Achievement-Sharing-Platform/pulls) · [阶段记录](docs/implementation.md) · [开发日志](开发日志/)
+
+### 合并后如何上线
+
+[查看主线检查](https://github.com/hint314/Academic-Achievement-Sharing-Platform/actions/workflows/verify.yml) · [发布条件与回退](deploy/README.md)
+
+GitHub Actions 验证代码。ECS 在上一轮检查结束约 5 分钟后检查最新 `main`，只为通过主线 CI 的应用变更构建候选版本。预热、健康检查和版本复核通过后才切换流量。网络中断时自动重试，整轮失败会保留现网，下一轮重新检查。
+
+纯文档和测试改动无需切换应用。数据库迁移、Python 依赖和工作流变化需要人工核对。发布控制器单独安装，合并代码不会自动替换它。
 
 ## 验证
 
@@ -182,6 +190,12 @@ $env:VITE_COLLECTION_TASKS = 'true'
 
 ## 常见问题
 
+### 在线访问
+
+- **打不开网站**　确认使用完整的 HTTPS 地址，保留结尾的斜杠。若浏览器提示证书异常，请停止登录并联系维护者。
+- **列表没有结果**　先清空筛选，检查是否还限定了成果类型、年份或机构。查人时可直接切换到「找学者」。
+- **登录后没有管理入口**　普通账号与管理员权限分开。维护学者门户还需通过该门户的认领审核。
+
 ### 多副本与版本升级
 
 默认数据目录为 `%LOCALAPPDATA%\AASP\mysql`，不同工作副本可能指向同一位置。为**全新副本**首次建库时，可在启动前运行以下命令，并在每次启动和停止时沿用同一设置。两个实例不能同时占用 33077 端口。
@@ -192,11 +206,11 @@ $env:AASP_MYSQL_DATA = Join-Path $PWD.Path 'runtime\mysql'
 
 已有副本应保留原数据目录及匹配的 `.env`。升级前先停止服务，再启动以应用迁移。旧分支应使用各自的库，不要删除历史迁移或清空已有数据。自备 MySQL 时，按 [.env.example](.env.example) 配置 `DATABASE_URL`，激活虚拟环境后，在 `backend` 目录依次运行 `python -m app.cli migrate` 和 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`，另按[前端指南](frontend/README.md)启动网页。
 
-| 遇到的情况 | 先检查 |
-| :--- | :--- |
-| 网页打不开 | 查看 `runtime/ui-error.log` 和 `runtime/api-error.log`，确认 5173、8000 端口没有被占用 |
-| 提示数据库目录或凭据不匹配 | 核对 `AASP_MYSQL_DATA`、`.env` 和 33077 端口对应的实例，保留原凭据 |
-| 没有采集菜单或任务一直等待 | 确认管理员身份，启用前端开关后重启前端，再检查执行器和来源许可 |
-| 外部来源请求失败 | 查看[来源说明](docs/data-sources.md)，核对 `OPENALEX_API_KEY`、`AASP_HTTP_PROXY` 和来源配额 |
+### 本地排障
+
+- **网页打不开**　查看 `runtime/ui-error.log` 和 `runtime/api-error.log`，确认 5173、8000 端口没有被占用
+- **提示数据库目录或凭据不匹配**　核对 `AASP_MYSQL_DATA`、`.env` 和 33077 端口对应的实例，保留原凭据
+- **没有采集菜单或任务一直等待**　确认管理员身份，启用前端开关后重启前端，再检查执行器和来源许可
+- **外部来源请求失败**　查看[来源说明](docs/data-sources.md)，核对 `OPENALEX_API_KEY`、`AASP_HTTP_PROXY` 和来源配额
 
 `.env`、`runtime`、私密证明材料和未脱敏日志均留在本机。
