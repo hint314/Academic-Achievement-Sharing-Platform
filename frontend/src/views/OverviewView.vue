@@ -34,10 +34,18 @@ const types = computed(() => Object.keys({ ...typeNames, ...stats.value?.by_type
   key, label: typeNames[key] ?? key, count: stats.value?.by_type[key] ?? 0,
 })))
 const ranked = computed(() => [...(stats.value?.by_field ?? [])].sort((a,b) => b.count - a.count))
+const labels = computed(() => ranked.value.map(row => row.label.toLowerCase()))
+const fieldList = ref<HTMLOListElement>()
+function resetFields() {
+  limit.value = 50
+  if (fieldList.value) fieldList.value.scrollTop = 0
+}
 const fields = computed(() => {
   if (!expanded.value) return ranked.value.slice(0, 8)
   const term = fieldTerm.value.trim().toLowerCase()
-  return ranked.value.filter(row => row.label.toLowerCase().includes(term))
+  if (!term) return ranked.value
+  const names = labels.value
+  return ranked.value.filter((_, i) => names[i]!.includes(term))
 })
 const years = computed(() => [...(stats.value?.by_year ?? [])].sort((a,b) => a.year - b.year))
 const missing = computed(() => (stats.value?.total ?? 0) - years.value.reduce((sum, y) => sum + y.count, 0))
@@ -85,7 +93,7 @@ function showYear(index: number) {
           <p v-if="selected" class="readout">{{ selected === peak ? '峰值 · ' : '' }}{{ selected.year }} 年　<b>{{ format(selected.count) }}</b> 项</p>
           <div class="viewport">
             <div v-if="peak" class="plot" :class="{ history: allYears }" @mouseleave="hovered = undefined" @focusout="hovered = undefined">
-              <RouterLink v-for="(row,i) in visibleYears" :key="row.year"
+              <RouterLink v-for="(row,i) in visibleYears" :key="row.year" v-memo="[row, allYears, row === selected]"
                 :to="{name:'search',query:{year:String(row.year)}}"
                 :aria-label="row.year + ' 年，' + format(row.count) + ' 项'"
                 :class="{ active: row === selected }" @mouseenter="hovered = row.year" @focus="hovered = row.year">
@@ -99,14 +107,14 @@ function showYear(index: number) {
         <section class="fields">
           <header>
             <h2>研究领域分布</h2>
-            <button v-if="ranked.length > 8" :aria-expanded="expanded" @click="expanded = !expanded; fieldTerm = ''; limit = 50">
+            <button v-if="ranked.length > 8" :aria-expanded="expanded" @click="expanded = !expanded; fieldTerm = ''; resetFields()">
               {{ expanded ? '收起领域' : '查看全部 ' + format(ranked.length) + ' 个领域' }}
             </button>
           </header>
-          <input v-if="expanded" v-model="fieldTerm" @input="limit = 50" type="search" aria-label="查找领域" placeholder="按领域名称查找">
+          <input v-if="expanded" v-model="fieldTerm" @input="resetFields" type="search" aria-label="查找领域" placeholder="按领域名称查找">
           <p v-if="!fields.length">暂无匹配领域</p>
-          <ol :key="fieldTerm + expanded" :class="{ expanded }">
-            <li v-for="row in fields.slice(0, limit)" :key="row.key">
+          <ol ref="fieldList" :class="{ expanded }">
+            <li v-for="row in fields.slice(0, limit)" :key="row.key" v-memo="[row]">
               <RouterLink :to="{name:'search',query:{field_id:row.key}}">
                 <span>{{ row.label }}</span><b>{{ format(row.count) }}</b>
                 <i :style="{width: row.count / (ranked[0]?.count || 1) * 100 + '%'}"></i>

@@ -5,15 +5,25 @@ import type { Graph, Mode } from '../relations'
 const props=defineProps<{graph:Graph; mode:Mode; selected:string}>()
 const emit=defineEmits<{select:[id:string]}>()
 const svg=ref<SVGSVGElement>()
-const width=ref(760),height=ref(540)
+const width=ref(0),height=ref(0)
 const scale=ref(1),x=ref(0),y=ref(0),hover=ref('')
 const focus=computed(()=>hover.value||props.selected)
 const links=computed(()=>props.graph.edges)
-const visible=computed(()=>new Set([focus.value,...links.value.flatMap(e=>e.a===focus.value?[e.b]:e.b===focus.value?[e.a]:[])]))
+const neighbors=computed(()=>{
+  const map=new Map(props.graph.nodes.map(n=>[n.id,new Set([n.id])]))
+  for(const {a,b} of links.value){
+    map.get(a)!.add(b)
+    map.get(b)!.add(a)
+  }
+  return map
+})
+const visible=computed(()=>neighbors.value.get(focus.value) ?? new Set<string>())
 const points=computed(()=>{
   const w=width.value,h=height.value
+  // 等待容器实测尺寸，避免先按假定宽度计算一遍布局。
+  if(!w || !h)return []
   const nodes=props.graph.nodes.map((n,i)=>{
-    const total=links.value.filter(e=>e.a===n.id||e.b===n.id).length
+    const total=neighbors.value.get(n.id)!.size-1
     const angle=i*2.39996
     const r=i===0?0:Math.sqrt((i+3)/(props.graph.nodes.length+2))
     const dx=Math.cos(angle)*r*(w*.46-28),dy=Math.sin(angle)*r*(h*.46-32)
@@ -21,22 +31,25 @@ const points=computed(()=>{
   })
   // 起点居中，关联节点相互吸引。按标签宽度留出碰撞间距，避免随机重排。
   const map=new Map(nodes.map(n=>[n.id,n]))
+  const springs=links.value.map(link=>({
+    a:map.get(link.a)!,b:map.get(link.b)!,f:.005*Math.min(1,link.weight*1.5)
+  })).filter(({a,b})=>a.i && b.i)
+  const movable=nodes.slice(1)
+  const gap=w<480?91:Math.min(w/5,155)
   for(let step=0;step<100;step++){
-    for(const link of links.value) {
-      const a=map.get(link.a)!,b=map.get(link.b)!
-      if(!a.i || !b.i)continue
-      const f=.005*Math.min(1,link.weight*1.5)
+    for(const {a,b,f} of springs) {
       const dx=(a.x-b.x)*f,dy=(a.y-b.y)*f
       a.x-=dx;a.y-=dy;b.x+=dx;b.y+=dy
     }
-    for(const a of nodes.slice(1)) {
+    for(const a of movable) {
       a.x+=(w/2+a.dx-a.x)*.035
       a.y+=(h/2+a.dy-a.y)*.035
       for(const b of nodes) {
         if(a===b)continue
         const dx=a.x-b.x,dy=a.y-b.y
+        const limit=gap+(b.i?0:24)
+        if(Math.abs(dx)>=limit || Math.abs(dy*1.45)>=limit)continue
         const d=Math.hypot(dx,dy*1.45)||1
-        const limit=(w<480?91:Math.min(w/5,155))+(b.i?0:24)
         if(d<limit){
           const force=(limit-d)/d*.33
           a.x+=dx*force;a.y+=dy*force
@@ -136,9 +149,9 @@ watch(()=>props.graph,()=>{hover.value='';reset()})
 
 <template>
   <div class="stage">
-    <svg ref="svg" :viewBox="'0 0 '+width+' '+height" :class="{zoomed:scale>1}" aria-label="可交互的学术关系图"
+    <svg ref="svg" :viewBox="width && height ? '0 0 '+width+' '+height : undefined" :class="{zoomed:scale>1}" aria-label="可交互的学术关系图"
       @pointerdown="down" @pointermove="move" @lostpointercapture="start=undefined" @pointerup="start=undefined">
-      <g :transform="'translate('+(width/2+x)+' '+(height/2+y)+') scale('+scale+') translate('+(-width/2)+' '+(-height/2)+')'">
+      <g v-if="points.length" :transform="'translate('+(width/2+x)+' '+(height/2+y)+') scale('+scale+') translate('+(-width/2)+' '+(-height/2)+')'">
         <line v-for="e in edges" :key="e.a.id+'-'+e.b.id" :x1="e.a.x" :y1="e.a.y" :x2="e.b.x" :y2="e.b.y"
           :class="{near:focus===e.a.id||focus===e.b.id}" :stroke-width=".75+Math.min(2.6,e.weight*(mode==='paper'?2:.4))"/>
         <g v-for="n in points" :key="n.id" role="button" :tabindex="n.id===selected ? 0 : -1" @keydown="navigate($event,n.i)" :aria-label="n.name" :aria-pressed="n.id===selected"

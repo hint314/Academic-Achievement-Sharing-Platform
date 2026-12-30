@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { visit, paperEntry, personal } from '../library'
 import { searchQuery } from '../research'
@@ -9,7 +9,7 @@ import ScholarProfile from './ScholarProfile.vue'
 
 const route = useRoute()
 const detail = ref<Detail>()
-const person = ref<PublicScholar>()
+const person = shallowRef<PublicScholar>()
 const error = ref('')
 const retry = ref(0)
 const search = computed(() => ({ name: 'search', query: searchQuery(route.query) }))
