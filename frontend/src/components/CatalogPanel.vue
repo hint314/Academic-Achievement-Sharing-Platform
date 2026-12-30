@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import ObjectPicker from './ObjectPicker.vue'
 import CatalogImport from './CatalogImport.vue'
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { get, write } from '../api'
 import { auth } from '../auth'
 
 interface Category { id: string; name: string; code: string; aliases: string[]; version: string; parent_id: string | null; taxonomy: string }
-interface Work { title: string; version: string; primary: string; field_ids: string[] }
+interface Work { title: string; version: string; primary: string; field_ids: string[]; latest_review_id?: string | null }
 interface Change { before: Category | null; after: Category; time: string; actor: string }
 const path = '/admin/catalog/'
 const items = ref<Category[]>([]), history = ref<Change[]>([]), selected = ref<Category>()
@@ -30,7 +31,19 @@ async function refreshAdmin() {
   manual.value = await get(path + 'manual-sources')
   metrics.value = await get(path + 'operations')
 }
+const mappingError = computed(() => {
+  try {
+    const data = JSON.parse(mapping.value)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return '请使用 JSON 对象，留空映射请填写 {}。'
+    const entries = Object.entries(data)
+    if (entries.length > 12) return '最多可设置 12 项映射。'
+    if (entries.some(([key,value]) => !key.trim() || key.length > 80 || typeof value !== 'string' || !value.trim())) return '请检查原字段名称和目标字段名。'
+    if (new Set(Object.values(data)).size !== entries.length) return '目标字段不能重复。'
+    return ''
+  } catch { return 'JSON 格式错误，请核对双引号、逗号和花括号。' }
+})
 async function saveSource() {
+  if (mappingError.value) return
   const saved = await post<{ id: string }>('manual-sources', { ...draft.value, mapping: JSON.parse(mapping.value) })
   editSource(blank())
   message.value = '来源已保存，编号 ' + saved.id
@@ -102,8 +115,10 @@ async function undoSource() {
   message.value = '来源已退回复核，请刷新队列'
 }
 async function readWork() {
+  if (!/^[1-9][0-9]{0,19}$/.test(workId.value)) throw new Error('请先选择公开成果')
   reviewId.value = undoReason.value = ''
   confirmed.value = false
+  work.value = undefined
   work.value = await get<Work>(path + 'works/' + workId.value)
   secondary.value = work.value.field_ids.join('、')
 }
@@ -112,6 +127,8 @@ async function saveLinks() {
   work.value = await post<Work>('works/' + workId.value, { version: work.value.version,
     field_ids: secondary.value.split(/[、,， ]+/).filter(Boolean) })
   secondary.value = work.value.field_ids.join('、')
+  confirmed.value = false
+  reviewId.value = ''
   message.value = '已保存辅助领域'
 }
 const featureLabels = { orcid: 'ORCID', institution: '机构', name: '姓名', domain: '公开域名', coauthors: '合作者', fields: '研究领域' }
@@ -133,19 +150,19 @@ async function decide(id: string, action: 'CONFIRMED' | 'SEPARATE') {
   await loadQueue(identities.value.length === 1 && page.value > 1 ? page.value - 1 : page.value)
 }
 const initialized = ref(false)
-function openCatalog(event: Event) {
-  if ((event.target as HTMLDetailsElement).open) void run(async () => {
+onMounted(() => {
+  void run(async () => {
     initialized.value = false
     await list()
     sources.value = await get(path + 'sources')
     initialized.value = true
   })
-}
+})
 </script>
 
 <template>
-  <details class="catalog" @toggle="openCatalog">
-    <summary>领域管理与成果导入</summary>
+  <section class="catalog" aria-label="目录工具">
+    <h2 class="sr-only">领域与来源工具</h2>
     <p v-if="error" role="alert">{{ error }}</p>
     <p role="status">{{ busy ? '正在处理…' : message }}</p>
     <fieldset :disabled="busy">
@@ -171,7 +188,10 @@ function openCatalog(event: Event) {
         <form @submit.prevent="run(save)">
           <label>领域名称<input v-model.trim="name" required maxlength="100"></label>
           <label>领域编码<input v-model.trim="code" required maxlength="40" :readonly="!!selected && selected.taxonomy !== 'manual-v1'"></label>
-          <label>上级编号<input v-model.trim="parent" pattern="[1-9][0-9]*" placeholder="留空为根领域"></label>
+          <ObjectPicker field label="查找上级领域" v-model="parent" :exclude="selected?.id" />
+          <details class="manual"><summary>按编号指定上级</summary>
+            <label>上级编号<input v-model.trim="parent" pattern="[1-9][0-9]*" placeholder="留空为根领域"></label>
+          </details>
           <label>别名<input v-model.trim="aliases" placeholder="用顿号分隔"></label>
           <button class="primary">保存领域</button>
         </form>
@@ -186,21 +206,31 @@ function openCatalog(event: Event) {
       <details name="catalog-task">
         <summary>成果辅助领域与来源撤销</summary>
         <form @submit.prevent="run(readWork)">
-          <label>成果编号<input v-model.trim="workId" required pattern="[1-9][0-9]*" @input="work = undefined"></label>
-          <button>读取成果</button>
+          <ObjectPicker label="查找公开成果" v-model="workId" @update:model-value="work = undefined" />
+          <details class="manual"><summary>按编号读取</summary>
+            <label>成果编号<input v-model.trim="workId" pattern="[1-9][0-9]*" @input="work = undefined"></label>
+          </details>
+          <button class="secondary-button" :disabled="!/^[1-9][0-9]{0,19}$/.test(workId)">读取成果</button>
         </form>
         <form v-if="work" @submit.prevent="run(saveLinks)">
           <p>{{ work.title }} · 主领域 #{{ work.primary }}</p>
-          <label>辅助领域编号<input v-model.trim="secondary" placeholder="用顿号分隔，留空清除"></label>
-          <button>保存辅助领域</button>
+          <ObjectPicker :key="workId" field multiple label="添加辅助领域" v-model="secondary" :exclude="work.primary" />
+          <details class="manual"><summary>按编号批量添加</summary>
+            <label>辅助领域编号<input v-model.trim="secondary" placeholder="用顿号分隔，留空清除"></label>
+          </details>
+          <button class="primary">保存辅助领域</button>
         </form>
-        <form v-if="work" @submit.prevent="run(undoSource)">
+        <details v-if="work" class="undo">
+          <summary>撤销最近一次来源关联</summary>
+          <form @submit.prevent="run(undoSource)">
           <p class="wide">仅可撤销《{{ work.title }}》最近一次重复来源关联，保留原始记录并退回复核。</p>
+          <button class="secondary-button" type="button" v-if="work.latest_review_id" @click="reviewId = work.latest_review_id; confirmed = false">选用最近关联 #{{ work.latest_review_id }}</button>
           <label>关联复核编号<input v-model.trim="reviewId" required pattern="[1-9][0-9]*" @input="confirmed = false"></label>
           <label>撤销关联依据<input v-model.trim="undoReason" minlength="4" maxlength="500" required @input="confirmed = false"></label>
           <label>已核对来源及版本 {{ work.version }}<input type="checkbox" v-model="confirmed" required></label>
-          <button :disabled="!confirmed">撤销最近关联</button>
-        </form>
+          <button class="danger-button" :disabled="!confirmed">撤销最近关联</button>
+          </form>
+        </details>
       </details>
       <details name="catalog-task" @toggle="($event.target as HTMLDetailsElement).open && run(() => loadQueue())">
         <summary>学者消歧与历史决定</summary>
@@ -257,8 +287,9 @@ function openCatalog(event: Event) {
           <label>间隔（分钟）<input v-model.number="draft.interval_minutes" type="number" min="1" max="525600" required></label>
           <label>每分钟上限<input v-model.number="draft.rate_limit" type="number" min="1" max="1000" required></label>
           <label>启用登记<input type="checkbox" v-model="draft.enabled"></label>
-          <label class="wide">字段映射 JSON（例如 {"标题":"title"}）<textarea v-model="mapping" required /></label>
-          <button class="primary">保存手工来源</button>
+          <label class="wide">字段映射 JSON（例如 {"标题":"title"}）<textarea v-model="mapping" required :aria-invalid="!!mappingError" :aria-describedby="mappingError ? 'mapping-error' : undefined" /></label>
+          <p id="mapping-error" v-if="mappingError" role="alert" class="form-error">{{ mappingError }}</p>
+          <button class="primary" :disabled="!!mappingError">保存手工来源</button>
         </form>
       </details>
       <details name="catalog-task">
@@ -277,11 +308,14 @@ function openCatalog(event: Event) {
         <CatalogImport :sources="sources" :selected="selected" :submit="body => post('import', body)" />
       </details>
     </fieldset>
-  </details>
+  </section>
 </template>
 
 <style scoped>
 .catalog { margin: 1rem 0; overflow-wrap: anywhere; }
+.manual { margin-right:auto; max-width:100%; }
+.manual summary { font-size:14px; color:var(--muted); font-weight:400; }
+.undo { border-top:1px dashed var(--line); padding:6px 0; }
 fieldset > details { border-top:1px solid var(--line); padding:4px 0; }
 fieldset > details[open] > summary { color:var(--accent); }
 summary { cursor:pointer; font-weight:600; }

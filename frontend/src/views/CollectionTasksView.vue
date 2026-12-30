@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { vFieldError } from '../fieldError'
+import ActionDialog from '../components/ActionDialog.vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
 import {
@@ -19,17 +21,6 @@ const running = computed(() => tasks.value.filter(needsUpdate).length)
 const busy = ref(false), loading = ref(false)
 const error = ref(''), notice = ref(''), pollError = ref('')
 const expanded = ref(''), stopping = ref('')
-let stopTrigger: HTMLElement | null = null
-function askStop(id: string, event: Event) {
-  stopTrigger = event.currentTarget as HTMLElement
-  stopping.value = id
-  nextTick(() => stopTrigger?.closest('article')?.querySelector<HTMLButtonElement>('.confirm .secondary-button')?.focus())
-}
-function cancelStop() {
-  if (busy.value) return
-  stopping.value = ''
-  stopTrigger?.focus()
-}
 const creating = ref(false), source = ref(''), query = ref(''), limit = ref(10)
 let requestKey = ''
 let timer: number | undefined
@@ -235,9 +226,9 @@ function toggleDetails(task: CollectionTask) {
       <form v-if="creating" class="account-panel create" @submit.prevent="submit()">
         <h2>新建采集任务</h2>
         <fieldset :disabled="busy">
-          <label>数据来源<select v-model="source" required><option v-for="s in sources" :key="s.source_id" :value="s.source_id">{{ s.name }}</option></select></label>
-          <label>论文关键词<input v-model="query" placeholder="例如 software engineering" required maxlength="200" /></label>
-          <label>采集条数<input v-model.number="limit" type="number" min="1" max="25" required /></label>
+          <label>数据来源<select id="task-source" v-field-error v-model="source" required><option v-for="s in sources" :key="s.source_id" :value="s.source_id">{{ s.name }}</option></select></label>
+          <label>论文关键词<input id="task-query" v-field-error v-model="query" placeholder="例如 software engineering" required maxlength="200" /></label>
+          <label>采集条数<input id="task-limit" v-field-error v-model.number="limit" type="number" min="1" max="25" required /></label>
           <button class="primary" :disabled="loading || !query.trim()">创建任务</button>
         </fieldset>
         <p class="form-description">按关键词采集论文元数据，每次 1–25 条。</p>
@@ -281,17 +272,19 @@ function toggleDetails(task: CollectionTask) {
               <button class="text-button" :aria-expanded="expanded === t.task_id" :disabled="busy || loading"
                 @click="toggleDetails(t)">{{ expanded === t.task_id ? '收起' : '详情' }}</button>
               <button v-for="a in actions[t.status]" :key="a" class="text-button" :class="{ danger: a === 'stops' }"
-                :disabled="busy || loading" @click="a === 'stops' ? askStop(t.task_id, $event) : submit({ task: t, action: a })">{{ actionNames[a] }}</button>
+                :disabled="busy || loading" @click="a === 'stops' ? stopping = t.task_id : submit({ task: t, action: a })">{{ actionNames[a] }}</button>
             </div>
           </div>
           <div v-if="t.error_code || t.status === 'FAILED'" class="issue">
             #{{ t.task_id }} · {{ taskHint(t) }} <code>{{ t.error_code }}</code>
           </div>
-          <div v-if="stopping === t.task_id" class="confirm" @keydown.esc.prevent="cancelStop">
-            停止任务 #{{ t.task_id }} 后将无法恢复。确定停止吗？
-            <button class="danger-button" :disabled="busy || loading" @click="submit({ task: t, action: 'stops' })">确认停止</button>
-            <button class="secondary-button" @click="cancelStop">取消</button>
-          </div>
+          <ActionDialog v-if="stopping === t.task_id" :title="'停止任务 #' + t.task_id" :busy="busy" @cancel="stopping = ''">
+            <p>停止后将无法恢复。确定停止吗？</p>
+            <div class="form-actions">
+              <button class="danger-button" :disabled="busy || loading" @click="submit({ task: t, action: 'stops' })">确认停止</button>
+              <button type="button" class="secondary-button" @click="stopping = ''">取消</button>
+            </div>
+          </ActionDialog>
           <div v-if="expanded === t.task_id" class="breakdown">
             <span>运行批次 {{ t.run_id ?? '暂无' }}</span>
             <template v-if="t.progress">

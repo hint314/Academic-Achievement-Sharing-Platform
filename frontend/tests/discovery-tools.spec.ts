@@ -64,6 +64,10 @@ for (const width of [390,1440]) {
         work:{id:'13',title:'学术图谱研究',year:2025,synthetic:false}}],total:1,page:1
     }}))
     await page.goto('/?finder=1')
+    if (width <= 900) {
+      await expect(page.locator('#scholar-filters')).toBeHidden()
+      await page.getByRole('button',{name:/按机构或领域筛选/}).click()
+    }
     await page.getByLabel('署名机构').fill('明远')
     await page.getByLabel('研究领域').fill('人工智能')
     const req = page.waitForRequest(r=>r.url().includes('/api/scholars?'))
@@ -99,6 +103,8 @@ test('键盘跳至正文，检索对象切换同步更新页面标题', async ({
 test('小屏保留筛选草稿，桌面直接展示，深链接可回看', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.goto('/')
+  await expect(page.locator('#refinements')).toBeHidden()
+  await page.getByRole('button',{name:/展开筛选/}).click()
   const panel = page.locator('#advanced-filters')
   const toggle = page.locator('button[aria-controls="advanced-filters"]')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')

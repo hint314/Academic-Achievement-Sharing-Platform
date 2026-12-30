@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vFieldError } from '../fieldError'
+import ActionDialog from '../components/ActionDialog.vue'
 import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, write } from '../api'
@@ -6,7 +8,6 @@ import { auth, clearIdentity, roleNames, type Account } from '../auth'
 
 const router = useRouter()
 const draft = ref(''), keyword = ref(''), active = ref('')
-let opener: HTMLElement | null = null
 function search(clear = false) {
   if (busy.value || saving.value) return
   if (clear) draft.value = active.value = ''
@@ -42,14 +43,12 @@ async function load() {
   finally { busy.value = false }
 }
 function choose(account: Account) {
-  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   selected.value = account; reason.value = ''; error.value = ''; notice.value = ''
-  nextTick(() => document.getElementById('status-reason')?.focus())
 }
 function cancel() {
   if (saving.value) return
   selected.value = null
-  opener?.focus()
+  error.value = ''
 }
 async function save() {
   if (!selected.value || !auth.session) return
@@ -81,7 +80,7 @@ onMounted(load)
       <button class="primary" :disabled="busy || saving">查询</button>
       <button type="button" class="text-button" :disabled="busy || saving" @click="search(true)">重置</button>
     </form>
-    <p v-if="error" role="alert" class="form-error">{{ error }}
+    <p v-if="error && !selected" role="alert" class="form-error">{{ error }}
       <button v-if="!selected" class="secondary-button" @click="load">重新加载</button>
     </p>
     <p id="account-notice" tabindex="-1" v-if="notice" role="status" class="form-success">{{ notice }}</p>
@@ -93,14 +92,14 @@ onMounted(load)
         <time :datetime="account.created_at">{{ new Date(account.created_at).toLocaleDateString('zh-CN') }} 注册</time>
         <span v-if="account.role === 'ADMIN'" class="form-hint">管理员账号</span>
         <button v-else class="secondary-button" :disabled="saving" @click="choose(account)">{{ account.active ? '停用' : '启用' }}</button>
-        <section @keydown.esc.prevent="cancel" v-if="selected?.id === account.id" class="account-panel status-confirm" aria-labelledby="status-title">
-          <h2 id="status-title">{{ selected.active ? '停用' : '启用' }}账号 {{ selected.login_name }}</h2>
+        <ActionDialog v-if="selected?.id === account.id" :busy="saving" :error="error" @cancel="cancel"
+          :title="(selected.active ? '停用' : '启用') + '账号 ' + selected.login_name">
           <form @submit.prevent="save"><fieldset :disabled="saving">
             <label for="status-reason">操作原因</label>
-            <textarea id="status-reason" v-model="reason" required minlength="2" maxlength="500" rows="3" placeholder="请输入操作原因"></textarea>
+            <textarea id="status-reason" v-field-error v-model="reason" required minlength="2" maxlength="500" rows="3" placeholder="请输入操作原因"></textarea>
             <div class="form-actions"><button type="submit" :class="selected.active ? 'danger-button' : 'primary'">{{ saving ? '正在保存…' : selected.active ? '确认停用' : '确认启用' }}</button><button type="button" class="secondary-button" @click="cancel">取消</button></div>
           </fieldset></form>
-        </section>
+        </ActionDialog>
       </article>
     </div>
     <p v-else-if="!error" class="empty">{{ keyword || active ? '没有匹配的账号，请调整条件或重置。' : '暂无用户账号。' }}</p>

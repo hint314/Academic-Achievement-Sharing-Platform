@@ -30,6 +30,7 @@
 | GET /statistics/achievements | GET /statistics | 现行仅全库概览，筛选统计见 SPEC |
 | GET /admin/collection-sources、GET/POST /admin/collection-tasks、GET /admin/collection-tasks/{taskId} | 已接入，参数为 {task_id} | 管理员读来源、列表和进度，创建返回 202 |
 | POST /admin/collection-tasks/{taskId}/stops、/retries、/resumptions | 已接入，参数为 {task_id} | 另支持 /pauses，四个动作均校验版本与命令键 |
+| 复核对象选择 | GET /achievements、GET /admin/catalog/fields、GET /admin/catalog/works/{key} | 题名及领域关键词沿用现有查询，成果领域读取增加可空 latest_review_id。候选仅供核对，撤销沿用原权限、版本及来源检查。 |
 | 成果去重与来源复核 | GET /admin/reviews、GET /admin/reviews/{review_id}、POST /admin/reviews/{review_id}/actions | [管理员复核](p06-reviews.md)，写入校验 CSRF、命令键和版本 |
 | 审计日志 | GET /admin/audit-logs | [管理员只读查询](p01-integration.md#二阶段管理员审计查询)，按时间、操作者 ID 和结果筛选，仅返回摘要 |
 | GET /admin/statistics/portal-claims、/claim-reviews、/data-quality | 规划沿用三条管理员统计路径 | 受控数据仅输出聚合，暂未开放 |

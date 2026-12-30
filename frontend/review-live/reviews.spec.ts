@@ -83,7 +83,8 @@ test('真实成果复核、并发冲突和刷新持久化', async ({ browser, ba
   await submit(b, two, reject, '2', 200)
   await expect(second.locator('.badge')).toHaveText('已驳回')
   await a.reload()
-  await expect(a.locator('.reviews > .empty')).toBeVisible()
+  await expect(a.getByRole('button', { name:'复核队列', pressed:true })).toBeVisible()
+  await expect(a.getByText('当前筛选下没有复核记录。', { exact:true })).toBeVisible()
   await a.getByLabel('复核状态').selectOption('')
   for (const [id, status, reason] of [[one, '已批准', '核对标识一致'], [two, '已驳回', '核对新版后保留原题名']]) {
     const item = row(a, id)

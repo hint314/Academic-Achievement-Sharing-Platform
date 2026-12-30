@@ -114,10 +114,26 @@ def work_row(db, t, key, lock=False):
     return row
 
 
-@router.get('/works/{key}', summary='读取主领域与辅助领域', **contract(dict))
+@router.get('/works/{key}', summary='读取主领域与辅助领域', **contract(c.WorkLinks))
 def get_links(key: Id, db=Depends(connection)):
     t = tables()
-    return links(db, t, work_row(db, t, key))
+    work = work_row(db, t, key)
+    revision, change = t['achievement_revision'], t['update_record']
+    raw, review, source = t['source_record_revision'], t['etl_record_result'], t['achievement_source']
+    # 只建议当前版本记录的来源。提交时仍在写事务内重新校验。
+    latest = db.execute(select(revision.c.snapshot, change.c.source_record_id).select_from(
+        revision.join(change, change.c.revision_id == revision.c.id)).where(
+        revision.c.achievement_id == key, revision.c.aggregate_version == work.version,
+        change.c.field_path == 'source_record_ids')).first()
+    candidate = None
+    if latest and latest.snapshot.get('source_revision_id'):
+        candidate = db.scalar(select(review.c.id).select_from(
+            review.join(raw, review.c.source_revision_id == raw.c.id)
+            .join(source, source.c.source_record_id == raw.c.source_record_id)).where(
+            raw.c.id == latest.snapshot['source_revision_id'], raw.c.source_record_id == latest.source_record_id,
+            source.c.achievement_id == key, source.c.match_method.in_(('MANUAL_CANDIDATE_REVIEW', 'CATALOG_MATCH')),
+            review.c.status == 'PASSED').order_by(review.c.id.desc()).limit(1))
+    return {**links(db, t, work), 'latest_review_id': str(candidate) if candidate else None}
 
 
 @router.post('/works/{key}', summary='维护成果辅助领域', **contract(dict, True))

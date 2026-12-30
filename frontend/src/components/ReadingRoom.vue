@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { typeNames } from '../api'
 import { change, defaultFolder, follow, library, type Entry } from '../library'
+import LibraryBackup from './LibraryBackup.vue'
 import SavePaper from './SavePaper.vue'
 
 const route = useRoute(), router = useRouter()
@@ -77,6 +78,7 @@ const date = new Intl.DateTimeFormat('zh-CN', {month:'short', day:'numeric', hou
 <template>
   <section class="room" aria-label="我的书房">
     <p class="storage-note">收藏、浏览历史和关注仅保存在当前浏览器，按账号分开。</p>
+    <LibraryBackup />
     <nav aria-label="个人资料库">
       <button v-for="(label,k) in tabs" :key="k" :aria-pressed="tab === k"
         @click="router.push({name:'account',query:{tab:k}})">{{ label }} <span>{{ library[k].length }}</span></button>

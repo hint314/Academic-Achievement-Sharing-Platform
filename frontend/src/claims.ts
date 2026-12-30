@@ -24,6 +24,11 @@ export interface EditablePortal {
 export const actionNames: Record<string, string> = {
   verify: '验证通过', reject_verification: '验证不通过', request_materials: '要求补件', approve: '审核通过', reject: '审核驳回', withdraw: '撤回申请',
 }
+export function validateLinks(text:string) {
+  if (!text.trim()) return ''
+  try { materialInput('', text); return '' }
+  catch (e) { return (e as Error).message }
+}
 export function materialInput(note: string, urls: string) {
   const values = urls.split('\n').map(value => value.trim()).filter(Boolean)
   if (values.length < 1 || values.length > 5) throw new Error('请填写 1–5 个 HTTPS 证明链接，每行一个')

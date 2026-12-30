@@ -44,7 +44,7 @@ watch(() => route.name, () => {
 </script>
 
 <template>
-  <section>
+  <section :class="{ 'claim-review': admin }">
     <div class="hero"><div class="eyebrow">Portal claims</div><h1>{{ admin ? '认领审核' : '我的认领申请' }}</h1><p>{{ admin ? '核验申请依据，处理补件与审核，并在通过后建立门户授权。' : '查看申请进展，补充证明材料或撤回未结束的申请。' }}</p></div>
     <form :role="admin ? 'search' : undefined" :aria-label="admin ? '认领检索' : undefined" :class="admin ? 'admin-search' : 'claim-toolbar'" @submit.prevent="search()">
       <input v-if="admin" v-model="draft" type="search" aria-label="检索认领申请" maxlength="100" placeholder="账号、学者姓名或机构" :disabled="busy">
@@ -68,3 +68,15 @@ watch(() => route.name, () => {
     <div class="pagination"><button :disabled="page === 1 || busy" @click="page--; load()">上一页</button><span aria-live="polite">第 {{ page }} 页 · 共 {{ total }} 份</span><button :disabled="page * 20 >= total || busy" @click="page++; load()">下一页</button></div>
   </section>
 </template>
+<style scoped>
+.claim-review .hero { padding:0 0 14px; }
+.claim-review .hero h1 { margin:0 0 4px; }
+.claim-review .eyebrow { display:none; }
+@media (max-width:760px) {
+  .claim-review .hero p { font-size:14px; line-height:1.5; margin:0; }
+  .claim-review .admin-search { padding:10px 0; margin-bottom:12px; grid-template-columns:minmax(0,1fr) auto auto; }
+  .admin-search input { grid-column:1/3; }
+  .admin-search .primary { grid-area:1/3; padding:8px 14px; }
+  .claim-review .admin-search .secondary-button { grid-column:3; padding:8px; }
+}
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, ref } from 'vue'
+import { computed, shallowRef, ref } from 'vue'
 import { authorLimit, loadCooperation, paperLimit, windowSize } from './cooperation'
 
 type Result = Awaited<ReturnType<typeof loadCooperation>>
@@ -7,10 +7,29 @@ const result = shallowRef<Result>()
 const active = shallowRef<Result['edges'][number]>()
 const busy = ref(false)
 const failed = ref(false)
+const person = ref('')
+const filtered = computed(() => (result.value?.edges || []).filter(e => !person.value || e.from === person.value || e.to === person.value))
+function choose(id:string) {
+  person.value = person.value === id ? '' : id
+  active.value = undefined
+}
+function move(event:KeyboardEvent) {
+  const current = event.currentTarget as SVGGElement
+  const nodes = Array.from(current.ownerSVGElement!.querySelectorAll<SVGGElement>('g[role=button]'))
+  const index = nodes.indexOf(current)
+  const step = ['ArrowRight','ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 0
+  if (!step && !['Home','End'].includes(event.key)) return
+  event.preventDefault()
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? nodes.length - 1 : (index + step + nodes.length) % nodes.length
+  current.setAttribute('tabindex','-1')
+  nodes[next]!.setAttribute('tabindex','0')
+  nodes[next]!.focus()
+}
 
 async function load() {
   busy.value = true
   failed.value = false
+  person.value = ''
   result.value = undefined
   active.value = undefined
   try {
@@ -50,11 +69,11 @@ async function load() {
       <p v-else-if="!result.edges.length">没有论文包含两位或以上作者，暂无合著关系。</p>
       <div v-else class="panels">
         <figure>
-          <figcaption>圆点编号对应明细中的作者，线越粗表示合著篇数越多。仅展示有合著关系的作者。</figcaption>
+          <figcaption>选择作者圆点筛选合著明细，线越粗表示合著越多。方向键切换，回车选择，Esc 清除。</figcaption>
           <svg v-for="group in result.groups" :key="group.first" :viewBox="'0 0 320 ' + group.height"
-               role="img" :aria-label="'合著关系，' + group.positions.size + ' 位作者'">
+               role="group" :aria-label="'合著关系，' + group.positions.size + ' 位作者'">
             <g v-for="edge in group.edges" :key="edge.from + '-' + edge.to"
-               :class="{ selected: active === edge, muted: active && active !== edge }">
+               :class="{ selected: active === edge, muted: active ? active !== edge : person && ![edge.from,edge.to].includes(person) }">
               <title>{{ result.authors.get(edge.from) }} 与 {{ result.authors.get(edge.to) }} 合著 {{ edge.papers.length }} 篇</title>
               <line :x1="group.positions.get(edge.from)!.x" :y1="group.positions.get(edge.from)!.y"
                     :x2="group.positions.get(edge.to)!.x" :y2="group.positions.get(edge.to)!.y"
@@ -65,18 +84,22 @@ async function load() {
                 {{ edge.papers.length }} 篇
               </text>
             </g>
-            <g v-for="[id, point] in group.positions" :key="id" :transform="'translate(' + point.x + ',' + point.y + ')'">
+            <g v-for="[id, point] in group.positions" :key="id" role="button" :tabindex="id === group.first ? 0 : -1"
+               :aria-label="result.nodes.get(id)!.number + ' 号作者 ' + result.authors.get(id) + '，编号 ' + id"
+               :aria-pressed="person === id" @click="choose(id)" @keydown="move" @keydown.enter.prevent="choose(id)"
+               @keydown.space.prevent="choose(id)" @keydown.esc.prevent="choose('')" :transform="'translate(' + point.x + ',' + point.y + ')'">
               <title>{{ result.authors.get(id) }} · ID {{ id }}</title>
-              <circle r="19" :class="{ highlighted: active?.from === id || active?.to === id }" />
+              <circle r="19" :class="{ highlighted: person === id || active?.from === id || active?.to === id }" />
               <text fill="white">{{ result.nodes.get(id)!.number }}</text>
             </g>
           </svg>
         </figure>
         <div class="pairs">
           <h3>合著明细</h3>
-          <p>选择一对作者，查看共同发表的论文。</p>
+          <p role="status">{{ person ? result.authors.get(person) + ' · ' + filtered.length + ' 对合著关系' : '选择一对作者，查看共同发表的论文。' }}</p>
+          <button v-if="person" class="secondary-button" @click="choose('')">显示全部合著者</button>
           <div class="rows">
-            <div v-for="edge in result.edges" :key="edge.from + '-' + edge.to" class="row">
+            <div v-for="edge in filtered" :key="edge.from + '-' + edge.to" class="row">
               <button class="pair" :aria-expanded="active === edge" @click="active = active === edge ? undefined : edge">
                 <span v-for="id in [edge.from, edge.to]" :key="id" class="person">
                   <i>{{ result.nodes.get(id)!.number }}</i>
@@ -123,6 +146,11 @@ figure { margin: 0; background: #f3f2e9; padding: 16px; border: 1px solid #dfddc
 figcaption, .pairs p { color: #605c50; font-size: 13px; margin: 0 0 10px; }
 svg { display: block; width: min(100%, 350px); margin: auto; }
 svg + svg { border-top: 1px dashed #c7c6b6; }
+g[role=button] { cursor:pointer; }
+g[role=button]:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+g[role=button]:focus:not(:focus-visible) { outline:none; }
+g[role=button]:focus-visible circle, g[role=button]:hover circle { stroke:var(--accent); stroke-width:4px; }
+g[aria-pressed=true] circle { stroke:#7a3d16; stroke-width:3px; stroke-dasharray:5 3; }
 line { stroke: #916848; }
 .selected line { stroke: #743410; }
 .muted { opacity: .26; }
@@ -150,6 +178,7 @@ a { display: block; color: #315e47; text-decoration: underline; text-underline-o
   h2 small { font-size: 12px; padding: 3px 5px; }
   .load { padding: 8px 10px; }
   .panels { grid-template-columns: minmax(0, 1fr); }
+  .rows { max-height:none; overflow:visible; }
   .metrics { gap: 6px 12px; }
   time { margin-left: 0; }
   .pair { grid-template-columns: 1fr auto; gap: 6px; }

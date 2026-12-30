@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { vFieldError } from '../fieldError'
+import ActionDialog from '../components/ActionDialog.vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError, get, write } from '../api'
 import { auth, clearIdentity, refreshIdentity } from '../auth'
-import { actionNames, materialInput, statusNames, type ClaimDetail } from '../claims'
+import { actionNames, materialInput, validateLinks, statusNames, type ClaimDetail } from '../claims'
 
 const route = useRoute(), router = useRouter()
 const admin = computed(() => Boolean(route.meta.adminOnly))
@@ -27,16 +29,13 @@ async function load() {
   } catch (e) { if (current === sequence) { value.value = null; await fail(e) } }
   finally { if (current === sequence) busy.value = false }
 }
-let trigger: HTMLElement | null = null
 function cancelAction() {
   if (saving.value) return
   action.value = ''
-  trigger?.focus()
+  error.value = ''
 }
-function choose(name: string, event: Event) {
-  trigger = event.currentTarget as HTMLElement
+function choose(name: string) {
   action.value = name; reason.value = ''; internalNote.value = ''; commandKey = crypto.randomUUID(); error.value = ''; notice.value = ''
-  nextTick(() => document.querySelector<HTMLElement>(admin.value ? '#decision-reason' : '.confirmation-form button[type="button"]')?.focus())
 }
 async function execute() {
   if (!value.value) return
@@ -67,7 +66,7 @@ watch(() => route.fullPath, () => { value.value = null; notice.value = ''; load(
 
 <template>
   <RouterLink class="back" :to="admin ? '/admin/claims' : '/claims'">返回申请列表</RouterLink>
-  <p v-if="error" role="alert" class="form-error">{{ error }}</p>
+  <p v-if="error && !action" role="alert" class="form-error">{{ error }}</p>
   <p v-if="notice" role="status" class="form-success">{{ notice }}</p>
   <p v-if="busy" role="status" class="loading">正在读取申请…</p>
   <template v-else-if="value">
@@ -83,16 +82,17 @@ watch(() => route.fullPath, () => { value.value = null; notice.value = ''; load(
       <h2>{{ admin ? '处理申请' : '申请操作' }}</h2>
       <p v-if="admin">请核对身份、所属机构与成果关联后作出决定。</p>
       <div class="form-actions claim-actions">
-        <template v-if="admin"><button v-for="name in actions" :key="name" class="secondary-button" :disabled="saving || (value.supplement_requested && ['verify', 'approve'].includes(name))" @click="choose(name, $event)">{{ actionNames[name] }}</button></template>
-        <button v-else class="secondary-button" :disabled="saving" @click="choose('withdraw', $event)">撤回申请</button>
+        <template v-if="admin"><button v-for="name in actions" :key="name" class="secondary-button" :disabled="saving || (value.supplement_requested && ['verify', 'approve'].includes(name))" @click="choose(name)">{{ actionNames[name] }}</button></template>
+        <button v-else class="secondary-button" :disabled="saving" @click="choose('withdraw')">撤回申请</button>
       </div>
-      <form v-if="action" class="confirmation-form" @keydown.esc.prevent="cancelAction" @submit.prevent="execute"><fieldset :disabled="saving">
-        <h3>确认{{ actionNames[action] }}</h3>
-        <template v-if="admin"><label for="decision-reason">{{ action === 'request_materials' ? '补件要求' : '处理意见' }}</label><textarea id="decision-reason" v-model="reason" required minlength="2" maxlength="1000" rows="3"></textarea><label for="internal-note">内部备注（仅管理员可见）</label><textarea id="internal-note" v-model="internalNote" maxlength="2000" rows="2"></textarea></template>
+      <ActionDialog v-if="action" :title="'确认' + actionNames[action]" :busy="saving" :error="error" @cancel="cancelAction">
+        <form @submit.prevent="execute"><fieldset :disabled="saving">
+        <template v-if="admin"><label for="decision-reason">{{ action === 'request_materials' ? '补件要求' : '处理意见' }}</label><textarea id="decision-reason" v-field-error v-model="reason" required minlength="2" maxlength="1000" rows="3"></textarea><label for="internal-note">内部备注（仅管理员可见）</label><textarea id="internal-note" v-model="internalNote" maxlength="2000" rows="2"></textarea></template>
         <p v-else>撤回后本次申请将结束。如需认领，可重新提交申请。</p>
         <div class="form-actions"><button class="primary" type="submit">{{ saving ? '正在处理…' : '确认' + actionNames[action] }}</button><button class="secondary-button" type="button" @click="cancelAction">取消</button></div>
-      </fieldset></form>
+        </fieldset></form>
+      </ActionDialog>
     </section>
-    <section v-if="active && !admin" class="account-panel claim-section"><h2>补充材料</h2><p>每次提交会保留为新版本，供管理员结合原材料核验。</p><form @submit.prevent="supplement"><fieldset :disabled="saving"><label for="supplement-note">补充说明</label><textarea id="supplement-note" v-model="note" required minlength="10" maxlength="5000" rows="4"></textarea><label for="supplement-links">补充证明链接</label><textarea id="supplement-links" v-model="urls" required rows="3" placeholder="每行一个 HTTPS 链接"></textarea><button class="primary form-submit" type="submit">{{ saving ? '正在提交…' : '提交补充材料' }}</button></fieldset></form></section>
+    <section v-if="active && !admin" class="account-panel claim-section"><h2>补充材料</h2><p>每次提交会保留为新版本，供管理员结合原材料核验。</p><form @submit.prevent="supplement"><fieldset :disabled="saving"><label for="supplement-note">补充说明</label><textarea id="supplement-note" v-field-error v-model="note" required minlength="10" maxlength="5000" rows="4"></textarea><label for="supplement-links">补充证明链接</label><textarea id="supplement-links" aria-describedby="supplement-hint" v-field-error="validateLinks" v-model="urls" required rows="3" placeholder="每行一个 HTTPS 链接"></textarea><p id="supplement-hint">填写 1–5 个 HTTPS 链接，每行一个，不含账号密码。补充说明需 10–5000 字。</p><button class="primary form-submit" type="submit">{{ saving ? '正在提交…' : '提交补充材料' }}</button></fieldset></form></section>
   </template>
 </template>

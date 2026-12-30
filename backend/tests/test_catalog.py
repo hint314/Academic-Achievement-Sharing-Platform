@@ -335,7 +335,9 @@ def test_undo_automatic_link_and_reject(admin):
     assert second['status'] == 'linked'
     path = ROOT + '/works/' + original['achievement_id']
     current = admin.get(path).json()
+    assert current['latest_review_id'] == second['review_id']
     undone = admin.post(path + '/undo-source', json=dict(version=current['version'],
                         review_id=second['review_id'], reason='重新核对公开来源'))
     assert undone.status_code == 200, undone.text
+    assert admin.get(path).json()['latest_review_id'] is None
     assert action(admin, second['review_id'], decision='reject', version=undone.json()['review_version']).status_code == 200

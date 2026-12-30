@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vFieldError } from '../fieldError'
 import { loadPortals } from '../library'
 import ProfileFields from '../components/ProfileFields.vue'
 import PortalRequests from '../components/PortalRequests.vue'
@@ -27,6 +28,10 @@ async function load() {
     if (e instanceof ApiError && e.status === 401) { clearIdentity(); await router.replace({ name: 'login', query: { next: route.fullPath } }) }
     else error.value = (e as Error).message
   } finally { busy.value = false }
+}
+function checkInterests(text:string) {
+  const topics = text.split(/[、,，\n]/).map(x => x.trim()).filter(Boolean)
+  return topics.length > 20 || topics.some(x => x.length > 100) ? '最多 20 项，每项不超过 100 个字符。' : ''
 }
 async function save() {
   if (!value.value || processing.value || saving.value) return
@@ -61,8 +66,8 @@ watch(() => route.params.id, load, { immediate: true })
     <form @submit.prevent="save" @input="notice = ''"><fieldset :disabled="saving">
       <ProfileFields v-if="localPreview && value.profile" v-model="value.profile" @processing="processing = $event"/>
       <label for="portal-bio">公开简介</label><textarea id="portal-bio" v-model="bio" maxlength="5000" rows="6"></textarea>
-      <label for="portal-interests">研究兴趣</label><input id="portal-interests" v-model="interests" placeholder="用逗号分隔，最多 20 项">
-      <label for="portal-homepage">个人主页</label><input id="portal-homepage" v-model="homepage" type="url" maxlength="2083" placeholder="https://…（选填）">
+      <label for="portal-interests">研究兴趣</label><input id="portal-interests" v-field-error="checkInterests" v-model="interests" placeholder="用逗号分隔，最多 20 项">
+      <label for="portal-homepage">个人主页</label><input id="portal-homepage" v-field-error="text => text && !/^https:\/\//i.test(text) ? '请填写 HTTPS 网址。' : ''" v-model="homepage" type="url" maxlength="2083" placeholder="https://…（选填）">
       <label class="checkbox-label"><input v-model="publicPortal" type="checkbox">公开展示此门户</label>
       <div class="commit">
       <button :disabled="processing" class="primary form-submit" type="submit">{{ saving ? '正在保存…' : '保存门户信息' }}</button>
