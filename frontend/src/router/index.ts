@@ -2,8 +2,9 @@ import { createRouter, createWebHistory } from 'vue-router'
 import DiscoveryView from '../views/DiscoveryView.vue'
 import { collectionTasksApi } from '../collectionTasks'
 import { reviewsApi } from '../reviews'
-import ResearchView from '../views/ResearchView.vue'
 import { auth, refreshIdentity } from '../auth'
+
+const ResearchView = () => import('../views/ResearchView.vue')
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,6 +53,11 @@ if (import.meta.env.VITE_COLLECTION_TASKS === 'true') {
 }
 
 router.beforeEach(async to => {
+  // 公开检索与身份查询并行，进入其他页面时仍等待同一份身份结果。
+  if (to.name === 'search' && !to.meta.requiresAuth && !to.meta.adminOnly) {
+    if (!auth.ready) void refreshIdentity().catch(() => { /* 账号服务异常时仍允许公开检索。 */ })
+    return
+  }
   if (!auth.ready || to.meta.requiresAuth) {
     try { await refreshIdentity() } catch { /* Public browsing remains available if account service is down. */ }
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import RelationCanvas from '../components/RelationCanvas.vue'
 import { collaboration, related, scholars, papers, type Mode, type Graph, type Choice, type Group } from '../relations'
@@ -11,7 +11,7 @@ const prompts={paper:'输入论文题名或关键词',scholar:'输入学者姓�
 const mode=computed<Mode>(()=>route.query.mode==='institution'?'institution':route.query.mode==='scholar'?'scholar':'paper')
 const entry = ref<HTMLInputElement>()
 const term=ref(''),choices=ref<Choice[]>([]),selected=ref(''),error=ref(''),loading=ref(false),retry=ref(0)
-const graph=ref<Graph>()
+const graph=shallowRef<Graph>()
 const listOnly = ref(false)
 const detailTitle = ref<HTMLElement>()
 const root=computed(()=>graph.value?.nodes[0])

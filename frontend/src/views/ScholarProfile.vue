@@ -2,7 +2,7 @@
 import SavePaper from '../components/SavePaper.vue'
 import { paperEntry, personal, library, follow, myPortals } from '../library'
 import ScholarNetwork from '../components/ScholarNetwork.vue'
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { typeNames, type PublicScholar } from '../api'
 import { accessNames, publicUrl, searchQuery } from '../research'
@@ -22,10 +22,36 @@ const detailQuery = computed(() => ({
 }))
 const authorized = computed(() => myPortals.value?.some(p => p.id === props.person.portal_id))
 const following = computed(() => library.value.following.some(row => row.id === props.person.id))
+const groups = computed(() => {
+  const grouped = new Map<string, PublicScholar['items']>()
+  for (const item of props.person.items) {
+    const rows = grouped.get(item.achievement_type)
+    if (rows) rows.push(item)
+    else grouped.set(item.achievement_type, [item])
+  }
+  return grouped
+})
 const categories = computed(() => Object.entries(typeNames).map(([key, label]) => ({
-  key, label, count: props.person.items.filter(item => item.achievement_type === key).length,
+  key, label, count: groups.value.get(key)?.length ?? 0,
 })))
-const results = computed(() => props.person.items.filter(item => !kind.value || item.achievement_type === kind.value))
+const results = computed(() => kind.value ? groups.value.get(kind.value) ?? [] : props.person.items)
+const batch = 30
+// 仅在当前历史条目保留展开位置，浏览器后退时仍能找到原成果。
+const saved = history.state?.portalRows
+const limit = ref<number>(saved?.id === props.person.id && saved.kind === kind.value ? saved.limit : batch)
+watch(kind, () => {
+  limit.value = batch
+  history.replaceState({ ...history.state, portalRows: null }, '')
+})
+const cards = ref<HTMLElement>()
+async function showMore() {
+  const firstNew = limit.value
+  limit.value += batch
+  const portalRows = { id: props.person.id, kind: kind.value, limit: limit.value }
+  history.replaceState({ ...history.state, portalRows }, '')
+  await nextTick()
+  cards.value?.querySelectorAll<HTMLAnchorElement>('.result-card h2 a')[firstNew]?.focus({ preventScroll: true })
+}
 </script>
 
 <template>
@@ -66,9 +92,9 @@ const results = computed(() => props.person.items.filter(item => !kind.value || 
       @click="selectKind(entry.key)"><b>{{ entry.count }}</b>{{ entry.label }}</button>
   </div>
   <div :class="{ 'record-grid': !person.profile }">
-    <section aria-label="学者成果">
+    <section ref="cards" aria-label="学者成果">
       <h2 class="list-title">{{ typeNames[kind] ?? '全部成果' }}</h2>
-      <article v-for="item in results" :key="item.id" class="result-card">
+      <article v-for="item in results.slice(0, limit)" :key="item.id" v-memo="[item, detailQuery]" class="result-card">
         <div class="record-line">
           <span class="type-label">{{ typeNames[item.achievement_type] }}</span>
           <span>{{ item.year ?? '年份未知' }}</span><span>{{ accessNames[item.open_access_status] }}</span>
@@ -77,6 +103,9 @@ const results = computed(() => props.person.items.filter(item => !kind.value || 
         </div>
         <h2><RouterLink :to="{ name: 'detail', params: { id: item.id }, query: detailQuery }">{{ item.title }}</RouterLink></h2>
       </article>
+      <button v-if="results.length > limit" class="secondary-button" @click="showMore">
+        显示更多成果（{{ limit }} / {{ results.length }}）
+      </button>
       <p v-if="!results.length" class="empty" role="status">暂无{{ kind ? '该类型的' : '' }}公开成果</p>
     </section>
     <aside v-if="!person.profile" class="provenance">

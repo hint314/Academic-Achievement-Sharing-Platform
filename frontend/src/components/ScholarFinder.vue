@@ -59,8 +59,9 @@ function find(page = 1, paging = false) {
 }
 watch([() => route.fullPath, retry], async (_, __, cleanup) => {
   if (route.name !== 'search' || route.query.finder !== '1') return
-  let current = true
-  cleanup(() => { current = false })
+  const controller = new AbortController()
+  const { signal } = controller
+  cleanup(() => controller.abort())
   const name = route.query.scholar_q
   submitted.value = typeof name === 'string' ? name.trim().slice(0,100) : ''
   term.value = submitted.value
@@ -76,11 +77,11 @@ watch([() => route.fullPath, retry], async (_, __, cleanup) => {
     const params = new URLSearchParams({q:submitted.value,page:String(page)})
     if (filters.value.scholar_org) params.set('institution',filters.value.scholar_org)
     if (filters.value.scholar_field) params.set('field',filters.value.scholar_field)
-    const rows = await get<ScholarPage>('/scholars?' + params)
-    if (current) result.value = rows
+    const rows = await get<ScholarPage>('/scholars?' + params, signal)
+    if (!signal.aborted) result.value = rows
   } catch {
-    if (current) error.value = '学者检索失败，请稍后重试。'
-  } finally { if (current) pending.value = false }
+    if (!signal.aborted) error.value = '学者检索失败，请稍后重试。'
+  } finally { if (!signal.aborted) pending.value = false }
 }, { immediate:true })
 </script>
 

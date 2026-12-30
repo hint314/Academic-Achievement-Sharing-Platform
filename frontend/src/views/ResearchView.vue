@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { visit, paperEntry, personal } from '../library'
 import { searchQuery } from '../research'
@@ -9,7 +9,7 @@ import ScholarProfile from './ScholarProfile.vue'
 
 const route = useRoute()
 const detail = ref<Detail>()
-const person = ref<PublicScholar>()
+const person = shallowRef<PublicScholar>()
 const error = ref('')
 const retry = ref(0)
 const search = computed(() => ({ name: 'search', query: searchQuery(route.query) }))
@@ -21,8 +21,9 @@ const previous = computed(() => {
 })
 
 watch([() => route.name, () => route.params.id, retry], async ([name, id], _, onCleanup) => {
-  let current = true
-  onCleanup(() => { current = false })
+  const controller = new AbortController()
+  const { signal } = controller
+  onCleanup(() => controller.abort())
   detail.value = person.value = undefined
   error.value = ''
   if (typeof id !== 'string' || !/^\d+$/.test(id)) {
@@ -31,17 +32,17 @@ watch([() => route.name, () => route.params.id, retry], async ([name, id], _, on
   }
   try {
     if (name === 'detail') {
-      const data = await get<Detail>('/achievements/' + id)
-      if (current) { detail.value = data; visit(paperEntry(data)) }
+      const data = await get<Detail>('/achievements/' + id, signal)
+      if (!signal.aborted) { detail.value = data; visit(paperEntry(data)) }
     } else if (name === 'scholar') {
-      const data = await get<PublicScholar>('/scholars/' + id)
-      if (current) {
+      const data = await get<PublicScholar>('/scholars/' + id, signal)
+      if (!signal.aborted) {
         person.value = data
         visit({ id:data.id, kind:'scholar', title:data.name, time:Date.now() })
       }
     }
   } catch (e) {
-    if (current) error.value = e instanceof ApiError && e.status === 404
+    if (!signal.aborted) error.value = e instanceof ApiError && e.status === 404
       ? e.message : '暂时无法加载，请稍后重试。'
   }
 }, { immediate: true })

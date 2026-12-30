@@ -69,7 +69,18 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return (await checked(path, options)).json()
 }
 
-export function get<T>(path: string): Promise<T> { return request<T>(path) }
+// 只合并仍在传输的公开统计，完成或失败后立即释放。可取消请求不能共享。
+const pendingStats = new Map<string, Promise<unknown>>()
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (signal || (path !== '/statistics' && path !== '/statistics/institutions')) {
+    return request<T>(path, { signal })
+  }
+  const pending = pendingStats.get(path)
+  if (pending) return pending as Promise<T>
+  const result = request<T>(path).finally(() => pendingStats.delete(path))
+  pendingStats.set(path, result)
+  return result
+}
 
 export function write<T>(path: string, body: unknown, csrf?: string, method = 'POST'): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-AASP-Client': 'web' }

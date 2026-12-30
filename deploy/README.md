@@ -29,6 +29,23 @@ Git 首次按默认协议抓取，再尝试 HTTP/1.1，最后使用 HTTP/1.1 与
 
 前端在独立低权限 aasp-cd 账号中用 Node 24、npm ci 和 npm run build 构建，沿用现网关闭采集管理入口的设置。Python 沿用 /opt/aasp/venv，环境文件保持原位。新版本放在 /opt/aasp/releases/<完整提交号>，共享 runtime 指向 /var/lib/aasp/runtime。切换前先经过下述就绪检查，切换后复核进程工作目录、数据库、分类分页和 Nginx 本地首页。
 
+### 可选的访客资源压缩与缓存
+
+以下是独立的 Nginx 配置片段，合并代码不会自动安装。先备份现有访客配置，核对没有发布任务或待恢复记录，在隔离实例检验后再安排切换。保留原本的证书、安全响应头、限流、代理头和方法约束。
+
+1. 在 HTTP 上下文引入 [guest-cache.map](guest-cache.map)。在原访客 HTTPS 的 server 层将原先的 `add_header Cache-Control "no-store" always;` 替换为 `add_header Cache-Control $aasp_cache_control always;`。不要在子路径重设安全头。只有指纹文件、允许的类型和成功状态满足规则且没有上游 Set-Cookie 时才允许浏览器长期复用。
+2. 将 [guest-gzip.inc](guest-gzip.inc) 放在独立的 Nginx 片段目录。在已有的前端 `location /` 内增加 `include /etc/nginx/snippets/guest-gzip.inc;`。静态页面继续使用 no-store。
+3. 在原有 `location ^~ /api/` **内部**添加下列精确匹配。保留父级的上游与请求和连接限额，不对整个 API 启用压缩。子路径显式指定上游，避免请求落到静态目录。该段须直接写在访客配置里，发布控制器切换候选端口时会一起替换两处上游。
+
+```nginx
+location = /api/statistics {
+    proxy_pass http://127.0.0.1:8000;
+    include /etc/nginx/snippets/guest-gzip.inc;
+}
+```
+
+4. 使用 `nginx -t` 校验。对照 identity 和 gzip 请求解压后的内容，检查 Vary、安全头、匿名管理接口 401、404 和带 Cookie 的响应不缓存。用浏览器普通导航复访，指纹 JS、CSS 应命中缓存，HTML 和 API 应重新请求。分别验证常规和候选端口，发生异常恢复原配置并复验。不要覆盖已有的同名片段。
+
 ## 候选服务预热
 
 控制脚本由运维人员单独安装。仅 ECS 发布流程启动临时单元 aasp-cd-candidate.service，在回环端口 18002 运行 app.candidate:create。普通开发和主服务入口保持不变。需要有效的检索投影和统计维度、可用的公开论文及固定的两个 Nginx 代理配置。预热会读取检索投影的主索引，数据库缓冲池可在进程间复用，应用表结构缓存仅属于各自的进程。生产环境不跑并发基准。

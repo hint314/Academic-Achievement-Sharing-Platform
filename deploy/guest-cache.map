@@ -1,0 +1,5 @@
+# 只允许浏览器复用带构建指纹的资源。页面、接口、错误和设置 Cookie 的响应一律不存储。
+map "$request_method:$status:$uri:$sent_http_content_type:$upstream_http_set_cookie" $aasp_cache_control {
+    default "no-store";
+    "~^(GET|HEAD):200:/assets/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\\.(js|css|webp|png|svg|woff2):((application|text)/javascript|text/css|image/(webp|png|svg\\+xml)|font/woff2)(;[^:]*)?:$" "private, max-age=31536000, immutable";
+}
