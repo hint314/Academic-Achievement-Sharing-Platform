@@ -81,6 +81,8 @@ class Guards(unittest.TestCase):
         with patch.object(cd, 'eligible', return_value=True), patch.object(cd, 'build') as build:
             cd.publish()
             build.assert_not_called()
+        self.assertEqual(self.git.call_args_list[0].args, ('sync-main', self.new.name))
+        self.assertIn('backend/maintenance', self.git.call_args.args)
         self.run.assert_not_called()
 
     def interrupt(self):

@@ -20,6 +20,36 @@ class Preflight(unittest.TestCase):
         self.assertEqual(self.sleep.call_args_list, [call(2), call(5)])
         self.assertEqual(operation.call_args_list, [call('branches/main')] * 3)
 
+    def test_cached_main(self):
+        head = 'b' * 40
+        with (patch('subprocess.run', return_value=Mock(returncode=0, stdout=head + '\n')) as read,
+              patch('subprocess.check_output') as fetch):
+            cd.preflight_read(cd.git, 'sync-main', head)
+            self.assertEqual(read.call_args.args[0][-4:],
+                             ['rev-parse', '--verify', '--quiet', 'refs/heads/main^{commit}'])
+            fetch.assert_not_called()
+
+    def test_missing_or_stale_main(self):
+        head = 'b' * 40
+        for status, value in ((1, ''), (0, 'a' * 40), (128, head)):
+            with (self.subTest(status=status),
+                  patch('subprocess.run', return_value=Mock(returncode=status, stdout=value)),
+                  patch('subprocess.check_output', return_value='') as fetch):
+                cd.preflight_read(cd.git, 'sync-main', head)
+                fetch.assert_called_once()
+                self.assertEqual(fetch.call_args.args[0][-5:], [
+                    'fetch', '--quiet', '--no-tags', f'https://github.com/{cd.REPO}.git',
+                    'refs/heads/main:refs/heads/main'])
+
+    def test_retry_rechecks_main(self):
+        head = 'b' * 40
+        error = subprocess.CalledProcessError(128, 'git', stderr='GnuTLS recv error (-110)')
+        with (patch('subprocess.run', side_effect=[Mock(returncode=1), Mock(returncode=0, stdout=head)]),
+              patch('subprocess.check_output', side_effect=error) as fetch):
+            cd.preflight_read(cd.git, 'sync-main', head)
+            fetch.assert_called_once()
+            self.sleep.assert_called_once_with(2)
+
     def test_fetch(self):
         error = subprocess.CalledProcessError(128, 'git', stderr='fatal: expected flush after ref listing')
         with patch('subprocess.check_output', side_effect=[error, '']) as run:
