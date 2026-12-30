@@ -45,6 +45,15 @@ USER = 'aasp-cd'
 
 def git(*args):
     cmd = ['runuser', '-u', USER, '--', 'git', '-C', str(CACHE / 'source.git')]
+    if args[0] == 'sync-main':
+        # 仅复用与本次 GitHub 主线及 CI 完全一致的提交，后续仍检查版本和祖先。
+        cached = subprocess.run(cmd + ['rev-parse','--verify','--quiet','refs/heads/main^{commit}'],
+                                capture_output=True, text=True, timeout=10)
+        if cached.returncode == 0 and cached.stdout.strip() == args[1]:
+            print('复用已核实主线', args[1])
+            return ''
+        args = ('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
+                'refs/heads/main:refs/heads/main')
     if args[0] == 'fetch':
         return subprocess.check_output(cmd + list(args), text=True, timeout=240,
                                        stderr=subprocess.PIPE).strip()
@@ -445,8 +454,7 @@ def publish(rehearse=False):
     if not preflight_read(eligible, head):
         print('等待当前提交的主线 CI 成功', head)
         return
-    preflight_read(git, 'fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
-                   'refs/heads/main:refs/heads/main')
+    preflight_read(git, 'sync-main', head)
     if git('rev-parse', 'refs/heads/main') != head:
         raise RuntimeError('正在更新主线，稍后重试')
     previous = git('rev-parse', '--verify', old.name + '^{commit}')
@@ -454,7 +462,7 @@ def publish(rehearse=False):
         return
     validate(previous, head)
     if not rehearse:
-        if not git('diff', '--name-only', previous, head, '--', 'backend/app', 'frontend/src',
+        if not git('diff', '--name-only', previous, head, '--', 'backend/app', 'backend/maintenance', 'frontend/src',
                    'frontend/public', 'frontend/index.html', 'frontend/package*.json',
                    'frontend/vite.config.*', 'scripts'):
             print('无应用变化，跳过发布')
