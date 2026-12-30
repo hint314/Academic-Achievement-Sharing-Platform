@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import time
@@ -41,10 +42,12 @@ def eligible(sha):
 CACHE = Path('/var/lib/aasp-cd')
 CONTROL = Path('/opt/aasp-cd')
 USER = 'aasp-cd'
+FETCH_LIMIT = ['runuser', '-u', USER, '--', 'timeout', '-k', '3s', '35s']
 
 
-def git(*args):
-    cmd = ['runuser', '-u', USER, '--', 'git', '-C', str(CACHE / 'source.git')]
+def git(*args, attempt=0):
+    repo = ['git', '-C', str(CACHE / 'source.git')]
+    cmd = ['runuser', '-u', USER, '--'] + repo
     if args[0] == 'sync-main':
         # 仅复用与本次 GitHub 主线及 CI 完全一致的提交，后续仍检查版本和祖先。
         cached = subprocess.run(cmd + ['rev-parse','--verify','--quiet','refs/heads/main^{commit}'],
@@ -55,7 +58,13 @@ def git(*args):
         args = ('fetch', '--quiet', '--no-tags', f'https://github.com/{REPO}.git',
                 'refs/heads/main:refs/heads/main')
     if args[0] == 'fetch':
-        return subprocess.check_output(cmd + list(args), text=True, timeout=240,
+        # 限制整组 Git 子进程的等待时间，给同一轮的兼容模式留出时间。
+        mode = ([], ['-c', 'http.version=HTTP/1.1'],
+                ['-c', 'http.version=HTTP/1.1', '-c', 'protocol.version=0'])[attempt]
+        cmd = FETCH_LIMIT + repo
+        cmd += ['-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=15', *mode]
+        print('抓取主线', attempt + 1, ('默认', 'HTTP/1.1', 'HTTP/1.1 Git v0')[attempt])
+        return subprocess.check_output(cmd + list(args), text=True, timeout=45,
                                        stderr=subprocess.PIPE).strip()
     return subprocess.check_output(cmd + list(args), text=True, timeout=240).strip()
 
@@ -65,13 +74,26 @@ def transient(exc):
         return exc.code in (408, 500, 502, 503, 504) and not (exc.headers or {}).get('Retry-After')
     if isinstance(exc, URLError):
         exc = exc.reason
+    if isinstance(exc, socket.gaierror):
+        return exc.errno == socket.EAI_AGAIN
     if isinstance(exc, subprocess.CalledProcessError):
         message = (exc.stderr or '').lower()
-        return exc.returncode == 128 and any(token in message for token in (
+        if any(term in message for term in ('certificate', 'authentication', 'permission denied',
+                                             'error: 401', 'error: 403', 'error: 429', 'rate limit')):
+            return False
+        if exc.returncode == 124 and isinstance(exc.cmd, list) and exc.cmd[:len(FETCH_LIMIT)] == FETCH_LIMIT:
+            return True
+        if exc.returncode != 128:
+            return False
+        status = re.search(r'(?:returned error: |http code |http )([45][0-9]{2})\b', message)
+        if status:
+            return status.group(1) in ('408', '502', '503', '504')
+        return any(token in message for token in (
             'expected flush after ref listing', 'connection reset', 'early eof',
-            'gnutls recv error (-110)',
-            'operation timed out', 'returned error: 502', 'returned error: 503',
-            'returned error: 504'))
+            'gnutls recv error (-110)', 'gnutls_handshake() failed: the tls connection was non-properly terminated',
+            'could not resolve host: github.com', 'failed to connect to github.com',
+            'operation too slow', 'http/2 stream', 'curl 92', 'curl 28', 'empty reply from server',
+            'operation timed out'))
     return isinstance(exc, (TimeoutError, ConnectionResetError, ConnectionAbortedError, IncompleteRead))
 
 
@@ -79,15 +101,20 @@ def preflight_read(operation, *args):
     # 只在构建前重试网络读取，切换和恢复阶段仍然立即处理失败。
     budget = 120 if operation is git else 60
     started = time.monotonic()
-    for delay in (2, 5, 0):
+    for attempt, delay in enumerate((2, 5, 0)):
         try:
+            if operation is git and attempt:
+                return operation(*args, attempt=attempt)
             return operation(*args)
         except (OSError, IncompleteRead, subprocess.CalledProcessError) as exc:
             if not delay or not transient(exc) or time.monotonic() - started + delay >= budget:
                 if isinstance(exc, subprocess.CalledProcessError):
                     print('Git 抓取失败', exc.returncode, '可重试网络错误', transient(exc))
                 raise
-            print('发布预检网络异常', type(exc).__name__, delay, '秒后重试')
+            reason = type(exc).__name__
+            if isinstance(exc, subprocess.CalledProcessError):
+                reason = 'Git 抓取超时' if exc.returncode == 124 else 'Git 传输中断'
+            print('发布预检网络异常', reason, delay, '秒后重试')
             time.sleep(delay)
             if release_blocked():
                 raise RuntimeError('发布已暂停或待恢复') from exc

@@ -64,6 +64,52 @@ class Preflight(unittest.TestCase):
             cd.preflight_read(cd.git, 'fetch', 'origin')
         self.sleep.assert_called_once_with(2)
 
+    def test_fallback_after_stall_and_disconnect(self):
+        stall = subprocess.CalledProcessError(124, cd.FETCH_LIMIT + ['git'])
+        reset = subprocess.CalledProcessError(128, 'git', stderr='HTTP/2 stream was reset')
+        with (patch('subprocess.run', return_value=Mock(returncode=1)),
+              patch('subprocess.check_output', side_effect=[stall, reset, '']) as run):
+            cd.preflight_read(cd.git, 'sync-main', 'b' * 40)
+        first, second, last = [item.args[0] for item in run.call_args_list]
+        self.assertNotIn('http.version=HTTP/1.1', first)
+        self.assertIn('http.version=HTTP/1.1', second)
+        self.assertNotIn('protocol.version=0', second)
+        self.assertIn('protocol.version=0', last)
+        for cmd in (first, second, last):
+            self.assertIn('http.lowSpeedTime=15', cmd)
+            self.assertIn('timeout', cmd)
+            self.assertNotIn('http.sslVerify=false', cmd)
+            self.assertEqual(cmd[-5:], first[-5:])
+        self.assertEqual(self.sleep.call_args_list, [call(2), call(5)])
+
+    def test_next_cycle_recovers(self):
+        error = subprocess.CalledProcessError(128, 'git', stderr='Operation too slow')
+        with (patch('subprocess.run', return_value=Mock(returncode=1)),
+              patch('subprocess.check_output', side_effect=[error, error, error, '']) as run):
+            with self.assertRaises(subprocess.CalledProcessError):
+                cd.preflight_read(cd.git, 'sync-main', 'a' * 40)
+            cd.preflight_read(cd.git, 'sync-main', 'b' * 40)
+            self.assertEqual(run.call_count, 4)
+            self.assertEqual(run.call_args_list[0], run.call_args_list[-1])
+
+    def test_dns(self):
+        self.assertTrue(cd.transient(URLError(cd.socket.gaierror(cd.socket.EAI_AGAIN, '临时失败'))))
+        self.assertFalse(cd.transient(URLError(cd.socket.gaierror(cd.socket.EAI_NONAME, '无记录'))))
+
+    def test_http_status(self):
+        for status in (401, 403, 404, 408, 429, 502, 503, 504):
+            for text in (f'Received HTTP code {status} from proxy after CONNECT',
+                         f'The requested URL returned error: {status}', f'RPC failed; HTTP {status}'):
+                self.assertEqual(cd.transient(subprocess.CalledProcessError(128, 'git', stderr=text)),
+                                 status in (408, 502, 503, 504))
+
+    def test_git_fail_closed(self):
+        for message in ('certificate verify failed', 'returned error: 403',
+                        'authentication failed', 'returned error: 429', 'permission denied'):
+            error = subprocess.CalledProcessError(128, 'git', stderr=message + ' early EOF')
+            self.assertFalse(cd.transient(error))
+        self.assertFalse(cd.transient(subprocess.CalledProcessError(124, ['other'])))
+
     def test_permanent(self):
         for exc in (HTTPError('', 403, '', {}, None), HTTPError('', 429, '', {}, None),
                     HTTPError('', 503, '', {'Retry-After': '300'}, None),
