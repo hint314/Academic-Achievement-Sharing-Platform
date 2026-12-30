@@ -2,7 +2,7 @@
 import argparse
 from contextlib import contextmanager
 
-from sqlalchemy import delete, insert, select, text, update
+from sqlalchemy import String, delete, insert, select, text, update
 
 from app import db
 from app.discovery import institution_query, public_authors
@@ -86,7 +86,11 @@ def calculate(source, cache, t):
         table = t[name]
         columns = [table.c[k] for k in names]
         old = select(*columns, table.c.id.label('row_key')).order_by(*columns[:width])
-        new = query.order_by(None).order_by(*list(query.selected_columns)[:width])
+        keys = list(query.selected_columns)[:width]
+        # 成果表为枚举，缓存为字符串。按文字统一排序后再归并。
+        if name == 'discovery_dimension':
+            keys[0] = keys[0].cast(String(32))
+        new = query.order_by(None).order_by(*keys)
         opts = {'yield_per': 4096}
         with source.execute(new, execution_options=opts) as fresh, cache.execute(
                 old, execution_options=opts) as saved:
