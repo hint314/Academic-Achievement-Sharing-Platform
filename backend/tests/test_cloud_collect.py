@@ -397,3 +397,24 @@ def test_snapshot_resume_and_version_guard(tmp_path, monkeypatch):
     fetch_snapshot.download(manifest, part, tmp_path, 1)
     assert requests == [f'bytes={step}-{len(packed)-1}']
     assert target.read_bytes() == packed
+
+
+def test_licensed_abstract_and_legacy_replay(fresh_mysql, monkeypatch):
+    import verify_cloud
+    rows = []
+    for i in range(1, 4):
+        work = json.loads(sample(i))
+        work['primary_location']['license'] = 'cc-by' if i != 3 else 'cc-by-nc'
+        work['abstract_inverted_index'] = {'Rain': [0], 'fell': [1]}
+        rows.append(json.dumps(work).encode())
+    client, run = FakeClient(), str(uuid.uuid4())
+    current = bulk.project
+    with monkeypatch.context() as m:
+        m.setattr(bulk, 'project', lambda *args: current(*args, legacy=True))
+        assert invoke(client, rows, run, until=1)['published'] == 1
+    assert invoke(client, rows, run)['published'] == 3
+    with engine().connect() as conn:
+        data = conn.exec_driver_sql('SELECT abstract_text FROM achievement ORDER BY id').scalars().all()
+        assert data == [None, 'Rain fell', None]
+        refs, _ = report(conn, run, 3)
+        assert verify_cloud.verify_objects(bulk.Archive(client, 'example'), refs)['records'] == 3

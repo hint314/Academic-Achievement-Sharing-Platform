@@ -14,7 +14,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
-from app.collect import TYPE_FIELDS, network_proxy
+from app.collect import TYPE_FIELDS, network_proxy, open_abstract
 
 BASE = 'https://openalex.s3.amazonaws.com/data/jsonl/works/'
 # 固定分片及内容摘要，防止季度快照轮换后重跑得到另一批论文。
@@ -91,7 +91,7 @@ def exclusion(work):
     return None
 
 
-def project(work, part, line):
+def project(work, part, line, *, legacy=False):
     # 仅保留导入所需的公开元数据，原始文本通过分片和行号回查。
     result = {key: work.get(key) for key in TYPE_FIELDS.split(',')}
     result['authorships'] = [{
@@ -102,6 +102,11 @@ def project(work, part, line):
     } for item in work['authorships']]
     source = work['primary_location']['source']
     result['primary_location'] = {'source': {k: source[k] for k in ('id', 'display_name')}}
+    # 旧证据没有摘要索引，重放时必须保持原始字段集合。
+    if legacy or not open_abstract(work):
+        result.pop('abstract_inverted_index', None)
+    else:
+        result['primary_location']['license'] = work['primary_location']['license']
     result['open_access'] = {'is_oa': (work.get('open_access') or {}).get('is_oa')}
     result['synthetic'] = False
     result['source_url'] = work['id']

@@ -49,7 +49,8 @@ def verify_objects(archive, rows, *, point=None, part=None, stream=None):
                 if stream is not None:
                     source = next(itertools.islice(stream, line - last_line - 1, None), None)
                     require(source is not None, '快照长度不足')
-                    require(project(json.loads(source), part, line) == work, '快照与已提交证据不一致')
+                    expected = project(json.loads(source), part, line, legacy='abstract_inverted_index' not in work)
+                    require(expected == work, '快照与已提交证据不一致')
                 last_line = line
         files += 1
         count += len(lines)

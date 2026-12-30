@@ -90,7 +90,7 @@ for (const width of [320,1440]) test('选择论文对比与全文问答 '+width,
   await page.getByText('全文问答',{exact:true}).first().click()
   await page.getByLabel('按 PDF 页码查证').check()
   await page.getByRole('button',{name:'移除',exact:true}).click()
-  await expect(page.getByText(/摘要对比 · 已选/)).toHaveCount(0)
+  await expect(page.getByText(/论文对比 · 已选/)).toHaveCount(0)
   await page.getByText('全文问答',{exact:true}).first().click()
   await expect(page.getByLabel('按 PDF 页码查证')).not.toBeChecked()
   await page.getByLabel('按 PDF 页码查证').check()

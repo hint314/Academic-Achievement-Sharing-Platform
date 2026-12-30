@@ -23,7 +23,7 @@ SOURCES = {
     'dblp': {'name': 'DBLP', 'prefix': 'https://dblp.org/rec/', 'rule': 'dblp-import-v2',
              'url': 'https://dblp.org/search/publ/api', 'license_reference': 'https://dblp.org/db/about/copyright.html'},
 }
-TYPE_FIELDS = 'id,doi,title,publication_year,publication_date,type,authorships,primary_topic,open_access,primary_location'
+TYPE_FIELDS = 'id,doi,title,publication_year,publication_date,type,authorships,primary_topic,open_access,primary_location,abstract_inverted_index'
 
 
 def now():
@@ -219,6 +219,34 @@ def raw_evidence(work):
     return payload, hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
+def open_abstract(work):
+    """只发布明确许可的完整摘要；位置有空洞或冲突时保留题录。"""
+    location = work.get('primary_location') or {}
+    if not isinstance(location, dict) or location.get('license') not in ('cc-by', 'cc0'):
+        return None
+    index = work.get('abstract_inverted_index')
+    if not isinstance(index, dict) or not 0 < len(index) <= 3000:
+        return None
+    words = {}
+    size = 0
+    for word, positions in index.items():
+        if not isinstance(word, str) or not word.strip() or not isinstance(positions, list) or not positions:
+            return None
+        for pos in positions:
+            if type(pos) is not int or pos < 0 or pos >= 3000 or pos in words:
+                return None
+            size += len(word) + 1
+            if size > 6001:
+                return None
+            words[pos] = word
+    if max(words) != len(words) - 1:
+        return None
+    text = ' '.join(words[i] for i in range(len(words)))
+    if re.search(r'@|https?://|[\x00-\x1f]|<[^>]+>', text, re.I):
+        return None
+    return text
+
+
 def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key='openalex', *, synthetic=False):
     if not isinstance(work, dict):
         raise ValueError('论文记录应为对象')
@@ -269,13 +297,14 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
     authorships = work.get('authorships') or []
     names = [(a.get('author') or {}).get('display_name') for a in authorships]
     venue = (work.get('primary_location') or {}).get('source') or {}
+    summary = open_abstract(work) if source_key == 'openalex' else None
     evidence = dict(title=title, year=year, key=doi, names=names,
                     venue=venue.get('display_name'), abstract=None)
     # 采集来源没有登记批次的人工核准，达到自动关联阈值也须由审核人确认。
     match = matching.paper_keys(db, achievements, {doi}).get(doi) if doi else None
     if match or (not doi and os.getenv('AASP_PAPER_MATCHING') == '1'):
         # 仅比较可用的摘要，不将来源全文复制到复核或公开字段。
-        abstract = work.get('abstract')
+        abstract = summary or work.get('abstract')
         facts = dict(evidence, abstract=abstract if isinstance(abstract, str) and len(abstract) <= 6000 else None)
         hit = matching.candidate(db, t, 'paper', facts, synthetic, exact_only=bool(doi))
         if hit:
@@ -293,7 +322,7 @@ def import_record(db, t, work, task_id, run_id, source_id, actor_id, source_key=
     details = {'doi': doi, 'source_identifiers': [external_id], 'journal_or_conference': venue.get('display_name'),
                'publication_date': work.get('publication_date'), 'publication_type': work.get('type')}
     achievement_id = db.execute(insert(achievements).values(
-        title=title, achievement_type='paper', year=year, type_details=details, canonical_key=doi,
+        title=title, achievement_type='paper', year=year, abstract_text=summary, type_details=details, canonical_key=doi,
         primary_field_id=field_id, publication_status='PUBLISHED', published_at=now(),
         source_author_names=names,
         open_access_status={True: 'OPEN', False: 'CLOSED'}.get((work.get('open_access') or {}).get('is_oa'), 'UNKNOWN'), synthetic=synthetic,
