@@ -68,3 +68,54 @@ test('未展开领域时不请求分类表，分类表不可用时仍可勾选',
   await page.getByRole('checkbox', { name: /测试领域/ }).check()
   await expect(page).toHaveURL(/field_id=42/)
 })
+
+test('默认列表复用全库总数，打开领域才请求统计，重复打开不重取', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/auth/me', r => r.fulfill({ status: 401 }))
+  await page.route('**/api/statistics', r => {
+    requests++
+    return r.fulfill({ json: { total: 8, by_field: [{key:'12', label:'计算机科学'}] } })
+  })
+  await page.route('**/api/achievements?*', r => {
+    const filtered = new URL(r.request().url()).searchParams.has('achievement_type')
+    return r.fulfill({ json: { total: filtered ? 2 : 8, items: [] } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.catalog')).toContainText('全库 8 项')
+  expect(requests).toBe(0)
+  await page.getByLabel('成果类型').selectOption('patent')
+  await expect(page.locator('.list-title')).toContainText('2 项')
+  await expect(page.locator('.catalog')).toContainText('全库 8 项')
+  expect(requests).toBe(0)
+  const fields = page.getByRole('button', {name:/全部领域/})
+  await fields.click()
+  await expect(page.getByRole('checkbox', { name: /计算机科学/ })).toBeVisible()
+  await fields.click()
+  await fields.click()
+  await expect(page.getByRole('checkbox', { name: /计算机科学/ })).toBeVisible()
+  expect(requests).toBe(1)
+})
+
+test('页面切换复用未完成的统计请求，手动刷新重新读数', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let requests = 0
+  await page.route('**/api/auth/me', r => r.fulfill({ status: 401 }))
+  await page.route('**/api/statistics', async r => {
+    const count = ++requests
+    await gate
+    await r.fulfill({ json: { total: count, by_type: {}, by_year: [], by_field: [],
+      generated_at: '2026-12-30T10:00:00Z', definition: '公开成果' } })
+  })
+  try {
+    await page.goto('/?q=demo', { waitUntil: 'domcontentloaded' })
+    await expect.poll(() => requests).toBe(1)
+    await page.getByRole('link', { name:'数据概览', exact:true }).click()
+    await expect(page.getByText('正在统计公开成果…')).toBeVisible()
+  } finally { release() }
+  await expect(page.getByText('公开成果总量 1 项')).toBeVisible()
+  expect(requests).toBe(1)
+  await page.getByRole('button', { name:'刷新统计' }).click()
+  await expect(page.getByText('公开成果总量 2 项')).toBeVisible()
+  expect(requests).toBe(2)
+})

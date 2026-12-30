@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import InstitutionRanking from '../components/InstitutionRanking.vue'
 import { get, typeNames, type Statistics } from '../api'
 
-const stats = ref<Statistics>()
+const stats = shallowRef<Statistics>()
 const loading = ref(false)
 const failed = ref(false)
 const expanded = ref(false)

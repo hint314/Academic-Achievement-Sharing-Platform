@@ -5,7 +5,7 @@ import { paperEntry } from '../library'
 import { searchPage } from '../yearRange'
 import FieldSearch from '../components/FieldSearch.vue'
 import FieldPicker from '../components/FieldPicker.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { get, typeNames, type Achievement, type Statistics } from '../api'
 import { accessNames, detailLink, fragments } from '../research'
@@ -42,7 +42,9 @@ function removeCondition(key: 'institution' | 'source') {
 const fieldButton = ref<HTMLButtonElement>()
 const page = ref(1), total = ref(0), items = ref<Achievement[]>([])
 const busy = ref(false), error = ref('')
-const stats = ref<Statistics>()
+const stats = shallowRef<Statistics>()
+const unfilteredTotal = ref<number>()
+const catalogTotal = computed(() => stats.value?.total ?? unfilteredTotal.value)
 const fields = computed(() => stats.value?.by_field ?? [])
 const retry = ref(0)
 const rangeTotal = computed(() => {
@@ -64,8 +66,10 @@ function preset(n: number) {
 }
 
 const fieldState = ref<'loading' | 'ready' | 'error'>('loading')
+let requested = false
 
 async function loadFields() {
+  requested = true
   fieldState.value = 'loading'
   try {
     stats.value = await get<Statistics>('/statistics')
@@ -75,7 +79,10 @@ async function loadFields() {
   }
 }
 
-onMounted(loadFields)
+// 默认列表已有全库总数，仅在需要领域、分年统计或直达筛选结果时读取完整统计。
+watch(expanded, open => {
+  if (open && !requested) void loadFields()
+})
 
 function submitSearch() {
   if (q.value.trim() && !route.query.q && !route.query.sort && sort.value === 'newest') sort.value = 'relevance'
@@ -167,9 +174,14 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
     params.set('year_to', until.value)
   } else if (year.value) params.set('year', year.value)
   if (access.value) params.set('open_access', access.value)
+  const unfiltered = !q.value && !kind.value && !field.value.length && !institution.value &&
+    !source.value && !year.value && !until.value && !access.value
+  if (!requested && (field.value.length || expanded.value || ranged.value ||
+      (!unfiltered && unfilteredTotal.value === undefined))) void loadFields()
   try {
     const result = await searchPage(params, signal)
     if (signal.aborted) return
+    if (unfiltered) unfilteredTotal.value = result.total
     items.value = result.items
     total.value = result.total
     partial.value = !!result.partial
@@ -259,7 +271,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
             </form>
           </div>
         </div>
-        <RouterLink v-if="stats" class="catalog" to="/overview">全库 {{ stats.total.toLocaleString('zh-CN') }} 项成果 ↗</RouterLink>
+        <RouterLink v-if="catalogTotal !== undefined" class="catalog" to="/overview">全库 {{ catalogTotal.toLocaleString('zh-CN') }} 项成果 ↗</RouterLink>
       </aside>
       <section aria-label="检索结果">
         <header><h2 class="list-title" aria-live="polite" aria-atomic="true">检索结果 <small v-if="!busy && !error">{{ partial && rangeTotal === null ? '至少 ' : '' }}{{ (rangeTotal ?? total).toLocaleString('zh-CN') }} 项</small></h2>
