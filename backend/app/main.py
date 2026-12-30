@@ -15,6 +15,7 @@ from sqlalchemy import and_, exists, select
 
 from . import contracts as c
 from .ai import ai_router
+from .assistant import assistant_router
 from .fulltext import reader_router
 from .db import connection, tables
 from .search import search_achievements
@@ -215,6 +216,7 @@ def create_app(*extra_routers: APIRouter) -> FastAPI:
     )
     application.include_router(auth_router)
     application.include_router(ai_router(public_condition))
+    application.include_router(assistant_router(achievements, public_condition, statistics))
     application.include_router(reader_router(public_condition))
     application.include_router(audit_router)
     application.include_router(claims_router)

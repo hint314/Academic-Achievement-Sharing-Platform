@@ -14,6 +14,7 @@ const router = createRouter({
     return { top: 0 }
   },
   routes: [
+    { path: '/assistant', name: 'assistant', component: () => import('../views/AssistantView.vue'), meta: { requiresAuth: true } },
     { path: '/welcome', name: 'welcome', component: () => import('../views/WelcomeView.vue') },
     { path: '/', name: 'search', component: DiscoveryView },
     { path: '/achievements/:id', name: 'detail', component: ResearchView },

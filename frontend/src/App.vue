@@ -9,7 +9,7 @@ import './style.css'
 const router = useRouter()
 const route = useRoute()
 const titles: Record<string, string> = {
-  welcome: '首页', detail: '成果详情', reader: '全文阅读', scholar: '学者门户',
+  assistant: 'AI 学术助手', welcome: '首页', detail: '成果详情', reader: '全文阅读', scholar: '学者门户',
   'claim-create': '认领学者门户', graph: '学术关系图谱', overview: '数据概览',
   login: '登录', register: '注册', account: '我的账号', 'portal-access': '编辑门户',
   'admin-reviews': '去重与来源复核', 'admin-accounts': '账号管理',
@@ -73,6 +73,7 @@ async function logout() {
       @click="menuOpen = false">
       <RouterLink to="/welcome">首页</RouterLink>
       <RouterLink :to="discovery" :class="{ current: viewingRecord }">成果发现</RouterLink>
+      <RouterLink to="/assistant">AI 助手</RouterLink>
       <RouterLink to="/graph">关系图谱</RouterLink>
       <RouterLink to="/overview">数据概览</RouterLink>
       <RouterLink v-if="personal" to="/account">我的书房</RouterLink>

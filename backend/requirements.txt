@@ -20,6 +20,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
 PyMySQL==1.2.4
+pypdf==6.12.2
 pytest==9.2.0
 SQLAlchemy==2.1.10
 starlette==1.10.0

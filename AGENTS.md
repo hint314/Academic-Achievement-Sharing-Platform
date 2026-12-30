@@ -74,6 +74,8 @@
 
 见 [千问辅助检索与解读](docs/specs.md#千问辅助检索与解读)。部署前按发布流程确认新增迁移 103_05，服务端环境变量使用 `DASHSCOPE_API_KEY`（北京），禁止写入前端或仓库。契约检查保留论文解读 200 的 text/event-stream 模型。测试使用隔离库运行 backend/tests/test_ai.py 和 frontend/tests/qwen.spec.ts，浏览器常规回归模拟模型响应，真实调用与回归分开。
 
+学术助手前端入口 /assistant，后端 POST /api/me/ai/assistant。工具白名单见 backend/app/assistant.py，正文检索和引文核验见 backend/app/literature.py。沿用北京千问、登录保护、公开条件与逐次配额。回归补跑 backend/tests/test_assistant.py 和 frontend/tests/assistant.spec.ts，隔离测试禁止访问真实模型。
+
 ## 开放论文阅读
 
 见 [开放论文阅读](docs/specs.md#开放论文阅读)。阅读接口每次检查 public_condition，禁止使用客户端传入的 URL 下载。二进制 PDF 纳入契约校验。回归运行 backend/tests/test_fulltext.py、frontend/tests/fulltext.spec.ts，生产构建保留同源 JS 格式的 PDF.js worker。
