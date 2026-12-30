@@ -3438,6 +3438,49 @@
         "title": "WorkExample",
         "type": "object"
       },
+      "WorkLinks": {
+        "properties": {
+          "field_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Field Ids",
+            "type": "array"
+          },
+          "latest_review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Review Id"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "primary",
+          "version",
+          "field_ids",
+          "latest_review_id"
+        ],
+        "title": "WorkLinks",
+        "type": "object"
+      },
       "YearCount": {
         "properties": {
           "count": {
@@ -5355,9 +5398,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response 200 Get Links Api Admin Catalog Works  Key  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkLinks"
                 }
               }
             },

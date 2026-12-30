@@ -41,7 +41,10 @@ const key = computed(() => {
   return account?.id && account.role !== 'ADMIN' ? 'aasp.library.v1.' + account.id : ''
 })
 export const personal = computed(() => !!key.value)
+const stored = ref<string | null>()
+export const canBackup = computed(() => stored.value !== undefined)
 function read() {
+  stored.value = undefined
   library.value = empty()
   storageError.value = ''
   if (!key.value) return
@@ -52,6 +55,7 @@ function read() {
       if (!['saved','history','following','folders'].every(k => Array.isArray(parsed[k]))) throw Error()
       library.value = parsed
     }
+    stored.value = data
   } catch {
     storageError.value = '无法读取本机记录，请检查浏览器存储设置。'
   }
@@ -66,7 +70,15 @@ export function change(update: (next: Library) => void) {
   const next: Library = JSON.parse(JSON.stringify(library.value))
   update(next)
   try {
-    localStorage.setItem(key.value, JSON.stringify(next))
+    if (stored.value === undefined) return false
+    if (localStorage.getItem(key.value) !== stored.value) {
+      read()
+      storageError.value = '本机记录已变化，请核对后重新操作。'
+      return false
+    }
+    const serialized = JSON.stringify(next)
+    localStorage.setItem(key.value, serialized)
+    stored.value = serialized
     library.value = next
     storageError.value = ''
     return true

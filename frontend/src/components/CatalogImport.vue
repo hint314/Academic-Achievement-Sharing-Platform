@@ -56,7 +56,7 @@ async function importRecords() {
       <button class="primary" :disabled="!selected || !source || !!preview.error">导入并检查重复</button>
     </form>
     <p v-for="r in results" :key="r.external_id">{{ r.external_id }} · {{ labels[r.status] }}
-      <span v-if="r.review_id">复核编号 #{{ r.review_id }}{{ r.status === 'review_required' ? '，请刷新下方复核队列' : '' }}</span>
+      <span v-if="r.review_id">复核编号 #{{ r.review_id }}{{ r.status === 'review_required' ? '，请切换至复核队列并刷新' : '' }}</span>
       <RouterLink v-if="r.achievement_id && r.status !== 'review_required'" :to="'/achievements/' + r.achievement_id">查看成果</RouterLink>
     </p>
     <p v-if="error" role="alert">{{ error }}</p>

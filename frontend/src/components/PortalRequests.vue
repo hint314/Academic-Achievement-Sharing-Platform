@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import ObjectPicker from './ObjectPicker.vue'
+import { onMounted, ref } from 'vue'
 import { ApiError, get, write, type Detail } from '../api'
 import { auth } from '../auth'
 
 const props = defineProps<{ portal?: string }>()
+onMounted(() => { if (!props.portal) void refresh() })
 const kinds = { ADD: '添加展示', REMOVE: '移除展示', NEW: '补录成果', CORRECT: '纠正归属' }
 const states = { PENDING: '待审核', APPROVED: '已生效', REJECTED: '已驳回', ACCEPTED: '线索已受理', RESOLVED: '已核实办结', CLOSED: '未采纳' }
 type Ticket = {
@@ -108,8 +110,9 @@ function decide(row: Ticket, approve: boolean) {
 }
 </script>
 <template>
-  <details class="requests" @toggle="($event.target as HTMLDetailsElement).open && refresh()">
-    <summary>{{ portal ? '管理成果与查看申请' : '审核学者成果申请' }}</summary>
+  <component :is="portal ? 'details' : 'section'" class="requests" @toggle="portal && ($event.target as HTMLDetailsElement).open && refresh()">
+    <h2 v-if="!portal" class="sr-only">学者申请处理</h2>
+    <summary v-if="portal">管理成果与查看申请</summary>
     <p>添加和移除只改变门户展示。补录与归属纠错需另行核实，受理后不会自动发布或改写署名。</p>
     <label v-if="!portal">办理阶段
       <select v-model="stage" :disabled="busy" @change="switchStage">
@@ -122,12 +125,15 @@ function decide(row: Ticket, approve: boolean) {
       <label>申请类型<select v-model="kind" :disabled="busy">
         <option v-for="(title, code) in kinds" :key="code" :value="code">{{ title }}</option>
       </select></label>
-      <label v-if="kind !== 'NEW'">成果编号（见成果详情）
+      <ObjectPicker v-if="kind !== 'NEW'" label="检索申请成果" v-model="target" :disabled="busy" />
+      <details v-if="kind !== 'NEW'"><summary>手动填写成果编号</summary>
+        <label>成果编号（见成果详情）
         <input v-model.trim="target" inputmode="numeric" pattern="[1-9][0-9]{0,19}" required :disabled="busy">
-      </label>
+        </label>
+      </details>
       <label>说明与依据<textarea v-model.trim="evidence" placeholder="请提供题名、来源链接或 DOI，避免填写个人隐私信息"
         required minlength="4" maxlength="1000" :disabled="busy" /></label>
-      <button class="primary" :disabled="busy || evidence.length < 4">提交成果申请</button>
+      <button class="primary" :disabled="busy || evidence.length < 4 || (kind !== 'NEW' && !target)">提交成果申请</button>
     </form>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -142,9 +148,12 @@ function decide(row: Ticket, approve: boolean) {
         <RouterLink v-if="r.resolved_achievement_id" :to="'/achievements/' + r.resolved_achievement_id">查看成果 {{ r.resolved_achievement_id }}</RouterLink>
       </p>
       <template v-if="!portal && r.status === 'ACCEPTED'">
-        <label v-if="r.kind === 'NEW'">已入库的公开成果编号
+        <ObjectPicker v-if="r.kind === 'NEW'" label="查找已入库成果" v-model="lookup[r.id]" :disabled="busy" @update:model-value="delete preview[r.id]" />
+        <details v-if="r.kind === 'NEW'"><summary>手动填写已入库编号</summary>
+          <label>已入库的公开成果编号
           <input v-model.trim="lookup[r.id]" inputmode="numeric" maxlength="20" :disabled="busy" @input="delete preview[r.id]">
-        </label>
+          </label>
+        </details>
         <button :disabled="busy" @click="inspect(r)">预览并核对成果</button>
         <section v-if="preview[r.id]">
           <h3>{{ preview[r.id]!.title }} · v{{ preview[r.id]!.version }}</h3>
@@ -176,7 +185,7 @@ function decide(row: Ticket, approve: boolean) {
       第 {{ page }} 页，共 {{ total }} 条
       <button :disabled="busy || page * 20 >= total" @click="refresh(page + 1)">下一页</button>
     </div>
-  </details>
+  </component>
 </template>
 <style scoped>
 .requests { margin: 20px 0; overflow-wrap: anywhere; min-width: 0; }

@@ -366,7 +366,7 @@ main .atlas .notice { background:var(--surface); border-block:1px solid var(--li
 main .overview .summary { background:var(--surface); padding-inline:16px; }
 main .overview .plot a:focus-visible { outline-offset:-3px; }
 main .overview .fields a:focus-visible { outline-offset:-2px; }
-main :is(.demo,.atlas,.overview) :is(button,summary) { min-height:36px; }
+main :is(.demo,.atlas,.overview) :is(button,summary) { min-height:44px; }
 main .academy nav a { display:inline-flex; align-items:center; min-height:40px; }
 @media (hover:hover) {
   main :is(.secondary-button,.pagination button):enabled:hover { background:#e7dfcb; color:var(--ink); }
@@ -420,6 +420,7 @@ main .academy nav a { display:inline-flex; align-items:center; min-height:40px; 
   main .discovery .pagination button { padding-inline:10px; }
 }
 
+.field-validation:not(:empty) { display:block; width:100%; font-size:14px; color:#913b26; margin:4px 0 8px; }
 .admin-search {
   display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;
   padding:16px 0; margin-bottom:18px; border-block:1px solid var(--divider);
@@ -445,6 +446,27 @@ main .academy nav a { display:inline-flex; align-items:center; min-height:40px; 
   .managed-account .status-confirm { padding:12px; }
 }
 @media(max-width:420px) {
-  .category-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .site-header nav.open { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .category-strip button { padding:10px 6px; }
+}
+@media(max-width:360px) {
+  .site-header nav.open { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:65dvh; overflow:auto; }
+}
+.research:has(.scholar-banner) .trail { margin-bottom:8px; padding-block:0; }
+.research .scholar-banner { align-items:center; padding:20px 3%; gap:14px; }
+.research .scholar-banner h1 { font-size:clamp(23px,3vw,36px); line-height:1.25; margin:0; overflow-wrap:anywhere; }
+.research .scholar-banner .profile-links { gap:4px 12px; }
+.research .scholar-banner .profile-links a { display:inline-flex; align-items:center; min-height:40px; }
+.research .scholar-banner ~ .network { margin:4px 0; }
+.research .category-strip { margin:4px 0 12px; }
+.research .category-strip button { padding:6px 4%; }
+.research .category-strip b { font-size:20px; }
+@media(max-width:760px) {
+  .research .scholar-banner { padding:10px 12px; gap:4px 10px; }
+  .research .scholar-banner .monogram { width:40px; height:40px; font-size:22px; }
+  .research .scholar-banner h1 { font-size:21px; letter-spacing:0; }
+  .research .category-strip { grid-template-columns:repeat(auto-fit,minmax(3.5rem,1fr)); margin-bottom:6px; }
+  main .research .category-strip button { min-height:44px; padding:4px 0; font-size:12px; text-align:center; overflow-wrap:anywhere; }
+  .research .category-strip b { font-size:17px; }
+  .research section[aria-label="学者成果"] .list-title { margin:0; padding:4px 0; font-size:17px; }
 }

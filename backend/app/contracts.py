@@ -27,6 +27,14 @@ class Page(BaseModel, Generic[Item]):
     page_size: int
 
 
+class WorkLinks(BaseModel):
+    title: str
+    primary: str
+    version: str
+    field_ids: list[str]
+    latest_review_id: str | None
+
+
 class Health(BaseModel):
     status: str
     service: str

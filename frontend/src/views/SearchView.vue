@@ -21,7 +21,7 @@ const field = ref<string[]>([])
 const secondary = ref(false)
 const expanded = ref(false)
 const showMore = ref(false)
-const compact = ref(false)
+const compact = ref(true)
 const advancedCount = computed(() => [year.value || until.value, access.value, institution.value, source.value].filter(Boolean).length)
 const suggestions = ref<string[]>([])
 let loaded = false
@@ -148,7 +148,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   year.value = param('year_from') || param('year')
   until.value = param('year_to')
   if (advancedCount.value) showMore.value = true
-  if (advancedCount.value || kind.value || field.value.length || !param('q')) compact.value = false
+  if (advancedCount.value || kind.value || field.value.length) compact.value = false
   sort.value = ['oldest', 'relevance'].includes(param('sort')) ? param('sort') : 'newest'
   if (ranged.value && sort.value === 'relevance') sort.value = 'newest'
   const number = Number(param('page'))
@@ -365,6 +365,7 @@ header button, header select { color:var(--accent); font-size:14px; padding:8px 
   .refine header .filter-toggle { display:inline-flex; align-items:center; font-weight:600; }
   .refine .filters .more-filters { display:block; grid-column:1/-1; text-align:center; color:var(--accent); }
   #advanced-filters:not(.opened) { display:none; }
+  .refine:has(.compact) { margin-block:4px; padding-block:0; }
   .mode { justify-content:space-between; align-items:center; margin-bottom:8px; }
   .mode button, .refine header button, .presets button { min-height:40px; }
 }

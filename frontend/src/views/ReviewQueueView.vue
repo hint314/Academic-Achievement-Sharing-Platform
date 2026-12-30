@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import CatalogPanel from '../components/CatalogPanel.vue'
 import PortalRequests from '../components/PortalRequests.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import ActionDialog from '../components/ActionDialog.vue'
+import { computed, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { auth, clearIdentity } from '../auth'
 import {
@@ -12,6 +13,14 @@ import {
 
 const props = defineProps<{ client?: ReviewsApi }>()
 const admin = computed(() => auth.session?.account.active && auth.session.account.role === 'ADMIN' ? auth.session : null)
+const desks = { queue: '复核队列', catalog: '领域管理与成果导入', requests: '审核学者成果申请' }
+const desk = ref<keyof typeof desks>('queue')
+const visited = ref(new Set<keyof typeof desks>())
+function switchDesk(next: keyof typeof desks) {
+  if (busy.value || confirmation.value) return
+  visited.value.add(next)
+  desk.value = next
+}
 const denied = ref(false)
 const items = ref<ReviewDetail[]>([])
 const total = ref(0), page = ref(1)
@@ -129,7 +138,6 @@ function signature(decision: 'approve' | 'reject') {
 }
 
 const reasonInput = ref<HTMLTextAreaElement[]>([])
-let trigger: HTMLElement | null = null
 function prepareDecision(decision: 'approve' | 'reject') {
   const item = selected.value
   if (!item || !pending.value || busy.value) return
@@ -141,14 +149,11 @@ function prepareDecision(decision: 'approve' | 'reject') {
     error.value = '当前记录存在阻断项，不能批准；请查看原因或驳回。'; return
   }
   error.value = notice.value = ''
-  trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
   confirmation.value = decision
-  nextTick(() => document.querySelector<HTMLButtonElement>('.reviews .confirm-actions .secondary-button')?.focus())
 }
 
 function cancelDecision() {
   if (busy.value) return
-  nextTick(() => trigger?.focus())
   confirmation.value = ''
   error.value = ''
 }
@@ -217,6 +222,7 @@ watch([statusFilter, kindFilter], () => {
   void load(1)
 })
 watch([admin, () => props.client], () => {
+  desk.value = 'queue'; visited.value.clear()
   items.value = []; total.value = 0; page.value = 1
   selected.value = null; selectedId.value = ''
   denied.value = false; error.value = notice.value = reason.value = ''
@@ -230,15 +236,19 @@ watch([admin, () => props.client], () => {
   <section class="reviews">
     <div class="heading">
       <div><div class="eyebrow">Metadata governance</div><h1>去重与来源复核</h1></div>
-      <button v-if="admin && client && !denied" class="secondary-button" :disabled="loading || busy" @click="load()">刷新</button>
+      <button v-if="admin && client && !denied && desk === 'queue'" class="secondary-button" :disabled="loading || busy" @click="load()">刷新</button>
     </div>
-    <div class="review-tools" v-if="admin && !denied">
-      <CatalogPanel />
-      <PortalRequests />
+    <div v-if="admin && !denied" :key="admin.account.id">
+      <div class="review-tools" role="group" aria-label="复核工作区">
+        <button v-for="(label, key) in desks" :key="key" :aria-pressed="desk === key"
+          :disabled="busy || !!confirmation" @click="switchDesk(key)">{{ label }}</button>
+      </div>
+      <CatalogPanel v-if="visited.has('catalog')" v-show="desk === 'catalog'" />
+      <PortalRequests v-if="visited.has('requests')" v-show="desk === 'requests'" />
     </div>
     <p v-if="!admin || denied" class="form-error" role="alert">仅管理员可以处理去重与来源复核，请检查登录状态和账号权限。</p>
     <p v-else-if="!client" class="empty">复核服务尚未接入。</p>
-    <template v-else>
+    <div v-else v-show="desk === 'queue'">
       <div class="filters">
         <label>复核状态
           <select v-model="statusFilter" :disabled="loading || busy">
@@ -256,7 +266,7 @@ watch([admin, () => props.client], () => {
           @click="statusFilter='REVIEW_REQUIRED'; kindFilter=''">返回待复核</button>
         <span class="summary" aria-live="polite" aria-atomic="true">共 {{ total }} 项</span>
       </div>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <p v-if="error && !confirmation" class="form-error" role="alert">{{ error }}</p>
       <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
       <p v-if="refreshRequired && selected?.status === 'REVIEW_REQUIRED'" class="form-error" role="alert">
         复核状态或版本已经变化，但最新详情未能加载。请先点击“刷新”重新读取，再重新核对并确认操作。
@@ -339,8 +349,7 @@ watch([admin, () => props.client], () => {
                 <button class="primary" :disabled="!canApprove" @click="prepareDecision('approve')">{{ approveLabel }}</button>
                 <button class="danger-button" :disabled="!canReject" @click="prepareDecision('reject')">驳回并保留原版</button>
               </div>
-              <section v-if="confirmation" class="confirmation" role="alertdialog" @keydown.esc.prevent="cancelDecision" :aria-label="confirmationTitle">
-                <h3>{{ confirmationTitle }}</h3>
+              <ActionDialog v-if="confirmation" class="confirmation" role="alertdialog" aria-modal="true" :busy="busy" @cancel="cancelDecision" :title="confirmationTitle">
                 <template v-if="confirmation === 'approve' && selected.kind === 'CANDIDATE_DUPLICATE'">
                   <p>将把 {{ selected.source_name }} 的本次来源追加到成果 #{{ selected.current?.id }} 的来源列表，不修改当前规范字段。</p>
                 </template>
@@ -362,11 +371,12 @@ watch([admin, () => props.client], () => {
                 </template>
                 <p class="confirm-meta">复核记录 #{{ selected.id }} · 预期版本 {{ selected.version }}</p>
                 <p class="confirm-reason"><strong>复核说明：</strong>{{ reason.trim() }}</p>
+                <p v-if="error" role="alert" class="form-error">{{ error }}</p>
                 <div class="confirm-actions">
                   <button class="primary" :class="{ danger: confirmation === 'reject' }" :disabled="busy" @click="decide(confirmation)">{{ confirmationButton }}</button>
-                  <button class="secondary-button" :disabled="busy" @click="cancelDecision">取消</button>
+                  <button type="button" class="secondary-button" :disabled="busy" @click="cancelDecision">取消</button>
                 </div>
-              </section>
+              </ActionDialog>
             </template>
             <div v-else class="result">
               <strong>{{ reviewStatusNames[selected.status] }}</strong>
@@ -382,7 +392,7 @@ watch([admin, () => props.client], () => {
         <span>第 {{ page }} / {{ pages }} 页</span>
         <button class="secondary-button" :disabled="page >= pages || loading || busy" @click="load(page + 1)">下一页</button>
       </div>
-    </template>
+    </div>
   </section>
 </template>
 
@@ -391,8 +401,13 @@ watch([admin, () => props.client], () => {
 .heading, .row, .decision, .pager { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .heading { justify-content: space-between; }
 .heading h1 { margin-bottom: 0; }
-.review-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:0 16px; }
-.review-tools > :deep(details[open]) { grid-column:1/-1; min-width:0; }
+.review-tools { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin:18px 0; }
+.review-tools button { min-height:44px; padding:8px 16px; background:transparent; color:inherit; border:0; border-bottom:3px solid transparent; }
+.review-tools button[aria-pressed=true] { color:var(--accent); font-weight:700; border-color:currentColor; background:var(--surface); }
+@media(max-width:600px) {
+  .review-tools { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .review-tools button { padding:6px; font-size:14px; text-wrap:balance; }
+}
 .filters { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
 .filters label { margin: 0; min-width: 180px; }
 .filters select { display: block; width: 100%; margin-top: 5px; }
@@ -446,8 +461,7 @@ article:first-child { border-top: 0; }
 .reason { max-width: 760px; margin-top: 18px; }
 .reason textarea { display: block; width: 100%; resize: vertical; }
 .decision { margin-top: 12px; }
-.confirmation { margin-top: 16px; padding: 18px; border: 2px solid #24776b; border-radius: 6px; background: #f7fbf9; }
-.confirmation h3 { margin: 0 0 10px; font-size: 18px; }
+.confirmation { margin:auto; width:min(36rem,calc(100% - 28px)); max-height:85dvh; overflow:auto; overflow-wrap:anywhere; padding:18px; border:1px solid var(--line); color:inherit; border-radius:6px; background:var(--surface); }
 .confirmation p { margin: 8px 0; }
 .confirm-list, .protected-confirm ul { margin: 7px 0 0; padding-left: 22px; }
 .no-apply { padding: 10px 12px; background: #eef1f3; border-radius: 4px; }

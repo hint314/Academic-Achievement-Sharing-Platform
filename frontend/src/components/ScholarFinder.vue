@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute(), router = useRouter()
 const term = ref(''), submitted = ref(''), pending = ref(false), error = ref('')
 const retry = ref(0)
+const openFilters = ref(false)
 type ScholarPage = {
   items: { id:string; name:string; count:number; institutions?:string[]; fields?:string[];
     work?:{ id:string; title:string; year:number | null; synthetic:boolean } }[]
@@ -64,6 +65,7 @@ watch([() => route.fullPath, retry], async (_, __, cleanup) => {
   submitted.value = typeof name === 'string' ? name.trim().slice(0,100) : ''
   term.value = submitted.value
   Object.assign(drafts, filters.value)
+  if (drafts.scholar_org || drafts.scholar_field) openFilters.value = true
   const n = Number(route.query.scholar_page)
   const page = Number.isInteger(n) && n >= 1 && n <= 10000 ? n : 1
   pending.value = canSearch.value
@@ -91,7 +93,8 @@ watch([() => route.fullPath, retry], async (_, __, cleanup) => {
     </div>
   </form>
   <div class="directory">
-    <aside aria-label="学者筛选">
+    <button class="toggle-filters text-button" aria-controls="scholar-filters" :aria-expanded="openFilters" @click="openFilters = !openFilters">{{ openFilters ? '收起学者筛选 −' : '按机构或领域筛选 ＋' }}</button>
+    <aside id="scholar-filters" :class="{ collapsed: !openFilters }" aria-label="学者筛选">
       <header><h2>筛选学者</h2><button class="text-button" :disabled="!drafts.scholar_org && !drafts.scholar_field && !filters.scholar_org && !filters.scholar_field" @click="refine()">清空筛选</button></header>
       <section v-for="key in facetKeys" :key="key">
         <label :for="key">{{ labels[key] }}</label>
@@ -194,7 +197,10 @@ dl { display:grid; grid-template-columns:5em 1fr; margin:12px 0 0; gap:6px; font
 dt { color:var(--muted); }
 dd { margin:0; }
 dd a { text-decoration:underline; text-underline-offset:4px; text-decoration-color:var(--line); }
+.toggle-filters { display:none; }
 @media(max-width:900px) {
+  .toggle-filters { display:block; color:var(--accent); min-height:44px; text-align:left; }
+  aside.collapsed { display:none; }
   .directory { display:block; }
   aside { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   aside header { grid-column:1/-1; }

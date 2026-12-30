@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, paperFile, ApiError, type Detail, type FullText } from '../api'
 import { publicUrl } from '../research'
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist'
 
 type Block = ['heading' | 'text', string]
 const route = useRoute()
@@ -28,6 +28,8 @@ function jumpToChapter(event: Event) {
 const file = ref(''), blocks = ref<Block[]>([]), note = ref(''), error = ref('')
 const page = ref(1), count = ref(0), zoom = ref(100), busy = ref(false)
 const keyword = ref(''), match = ref(''), searching = ref(false), expanded = ref(false)
+const textHost = ref<HTMLDivElement>(), textNotice = ref('')
+let textTask: TextLayer | undefined
 let doc: PDFDocumentProxy | undefined, task: RenderTask | undefined
 let generation = 0, rendering = 0, controller = new AbortController()
 const path = computed(() => '/achievements/' + id.value + '/fulltext')
@@ -35,6 +37,8 @@ const memory = computed(() => 'aasp:pdf:' + id.value + ':' + detail.value?.versi
 function cleanup() {
   ++generation
   ++rendering
+  textTask?.cancel()
+  textNotice.value = ''
   controller.abort()
   task?.cancel()
   void doc?.destroy()
@@ -48,6 +52,9 @@ async function render() {
   if (!doc || !canvas.value || !surface.value || html.value) return
   const run = ++rendering
   task?.cancel()
+  textTask?.cancel()
+  textHost.value?.replaceChildren()
+  textNotice.value = ''
   try {
     const sheet = await doc.getPage(page.value)
     if (run !== rendering) return
@@ -60,10 +67,29 @@ async function render() {
     el.width = Math.ceil(viewport.width)
     el.height = Math.ceil(viewport.height)
     el.style.width = width + 'px'
+    el.style.height = width * base.height / base.width + 'px'
     task = sheet.render({canvas:el,viewport})
     await task.promise
     if (run !== rendering) return
     surface.value.scrollTo(0,0)
+    // 文字坐标跟随 CSS 尺寸，不能套用高分屏画布的像素倍率。
+    try {
+      const { TextLayer } = await import('pdfjs-dist')
+      if (run !== rendering || !textHost.value) return
+      const layer = document.createElement('div')
+      const view = sheet.getViewport({ scale:width / base.width })
+      layer.style.setProperty('--total-scale-factor', String(view.scale * view.userUnit))
+      layer.className = 'pdf-text'
+      textHost.value.replaceChildren(layer)
+      textTask = new TextLayer({ container:layer, viewport:view, textContentSource:sheet.streamTextContent() })
+      await textTask.render()
+      if (run !== rendering) return
+      if (!layer.textContent?.trim()) textNotice.value = '本页没有可提取文字，可能为扫描页。'
+    } catch {
+      if (run !== rendering) return
+      textHost.value?.replaceChildren()
+      textNotice.value = '文字层加载失败，仍可查看原页或切换至 HTML 全文。'
+    }
     try { localStorage.setItem(memory.value,String(page.value)) } catch { /* 不支持本地存储时仍可阅读 */ }
   } catch {
     if (run === rendering) error.value = '此页无法渲染，可下载 PDF 查看。'
@@ -72,6 +98,37 @@ async function render() {
 function turn(n:number) {
   if (Number.isInteger(n) && n >= 1 && n <= count.value) page.value = n
 }
+const expandButton = ref<HTMLButtonElement>()
+watch(expanded, (open, _, onCleanup) => {
+  nextTick(() => expandButton.value?.focus())
+  if (!open) return
+  // 全屏只遮住页面，不卸载阅读器，保留页码、选择和滚动位置。
+  const background: HTMLElement[] = []
+  let current: HTMLElement | null = root.value || null
+  while (current?.parentElement && current.id !== 'app' && current !== document.body) {
+    for (const child of current.parentElement.children) {
+      if (child !== current && child instanceof HTMLElement && !child.inert) {
+        child.inert = true
+        background.push(child)
+      }
+    }
+    current = current.parentElement
+  }
+  onCleanup(() => { for (const child of background) child.inert = false })
+})
+watch(surface, (element, _, onCleanup) => {
+  if (!element) return
+  let width = element.clientWidth
+  let timer: ReturnType<typeof setTimeout>
+  const observer = new ResizeObserver(() => {
+    if (width === element.clientWidth) return
+    width = element.clientWidth
+    clearTimeout(timer)
+    timer = setTimeout(render, 120)
+  })
+  observer.observe(element)
+  onCleanup(() => { observer.disconnect(); clearTimeout(timer) })
+})
 watch([page,zoom,expanded],render,{flush:'post'})
 async function pageText(pdf:PDFDocumentProxy, n:number) {
   const content = await (await pdf.getPage(n)).getTextContent()
@@ -173,7 +230,7 @@ watch([id,html],load,{immediate:true})
       <a v-if="file" :href="file" :download="'AASP-'+id+'.pdf'">下载 PDF</a>
       <a v-else-if="links?.pdf" :href="'/api'+path+'/pdf'" download>下载 PDF</a>
       <a v-if="links && publicUrl(links.html || links.source)" :href="publicUrl(links.html || links.source)" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
-      <button :aria-pressed="expanded" @click="expanded=!expanded">{{ expanded ? '退出全屏' : '全屏阅读' }}</button>
+      <button ref="expandButton" :aria-pressed="expanded" @click="expanded=!expanded">{{ expanded ? '退出全屏' : '全屏阅读' }}</button>
     </nav>
     <header v-if="detail">
       <h1>{{ detail.title }}</h1>
@@ -195,7 +252,12 @@ watch([id,html],load,{immediate:true})
       </div>
       <span class="sr-only" role="status">第 {{ page }} 页，共 {{ count }} 页，缩放 {{ zoom }}%</span>
       <small role="status" v-if="match">{{ match }}</small>
-      <div class="sheet" ref="surface" tabindex="0" role="region" aria-label="PDF 页面，可用方向键滚动"><canvas ref="canvas" :aria-label="'PDF 第 '+page+' 页'"></canvas></div>
+      <div class="sheet" ref="surface" tabindex="0" role="region" aria-label="PDF 页面，可用方向键滚动"><div class="pdf-page">
+          <canvas ref="canvas" aria-hidden="true"></canvas>
+          <div ref="textHost" role="group" :aria-label="'PDF 第 '+page+' 页正文'"></div>
+        </div>
+        <p v-if="textNotice" role="status">{{ textNotice }}</p>
+      </div>
     </template>
     <div v-if="html && blocks.length" class="reading-tools" role="group" aria-label="正文排版">
       <select v-if="chapters.length" aria-label="跳至章节" @change="jumpToChapter">
@@ -231,7 +293,14 @@ input[type=number] { width:70px; }
 input[type=search] { width:145px; }
 form { margin-left:auto; }
 .sheet { height:76vh; overflow:auto; padding:12px; background:#d8d7cf; }
-canvas { display:block; margin:auto; box-shadow:0 2px 10px #0002; }
+.pdf-page { position:relative; width:max-content; margin:auto; }
+.pdf-page :deep(.pdf-text) { position:absolute; inset:0; overflow:clip; line-height:1; text-align:initial; transform-origin:0 0; text-size-adjust:none; forced-color-adjust:none; --min-font-size:1; }
+.pdf-page :deep(.pdf-text :is(span,br)) { position:absolute; color:transparent; white-space:pre; cursor:text; transform-origin:0 0;
+  font-size:calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height,0px));
+  transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size))); }
+.pdf-page :deep(.pdf-text .markedContent) { display:contents; }
+.pdf-page :deep(.pdf-text span::selection) { background:rgb(25 104 149 / 32%); color:transparent; }
+canvas { display:block; max-width:none; box-shadow:0 2px 10px #0002; }
 article { max-width:820px; margin:auto; padding:clamp(16px,4vw,48px); background:#fffdf8; }
 .reading-tools {
   position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px;
@@ -251,7 +320,8 @@ article p { font:var(--body-size)/1.8 Georgia,serif; white-space:pre-line; }
 .reader article { max-width:74ch; }
 .reader article p { overflow-wrap:anywhere; }
 @media(max-width:600px) {
-  .tools :is(button,input) { min-height:40px; }
+  .reader :is(button,input,select), .reader nav a { min-height:44px; }
+  .reader nav a { display:inline-flex; align-items:center; }
   .tools form { width:100%; }
   .tools input[type=search] { min-width:0; flex:1; }
 }
