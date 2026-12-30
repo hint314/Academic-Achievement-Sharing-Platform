@@ -132,8 +132,9 @@ function clearFilters() {
 
 watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   if (route.name !== 'search') return
-  let current = true
-  onCleanup(() => { current = false })
+  const controller = new AbortController()
+  const { signal } = controller
+  onCleanup(() => controller.abort())
   const param = (key: string) => typeof route.query[key] === 'string' ? route.query[key] : ''
   q.value = param('q').slice(0, 200)
   kind.value = Object.hasOwn(typeNames, param('achievement_type')) ? param('achievement_type') : ''
@@ -167,15 +168,15 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
   } else if (year.value) params.set('year', year.value)
   if (access.value) params.set('open_access', access.value)
   try {
-    const result = await searchPage(params, () => current)
-    if (!current) return
+    const result = await searchPage(params, signal)
+    if (signal.aborted) return
     items.value = result.items
     total.value = result.total
     partial.value = !!result.partial
   } catch {
-    if (current) error.value = '检索失败，请检查筛选条件或稍后重试。'
+    if (!signal.aborted) error.value = '检索失败，请检查筛选条件或稍后重试。'
   } finally {
-    if (current) busy.value = false
+    if (!signal.aborted) busy.value = false
   }
 }, { immediate: true })
 </script>

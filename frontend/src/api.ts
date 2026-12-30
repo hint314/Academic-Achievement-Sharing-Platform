@@ -69,7 +69,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return (await checked(path, options)).json()
 }
 
-export function get<T>(path: string): Promise<T> { return request<T>(path) }
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> { return request<T>(path, { signal }) }
 
 export function write<T>(path: string, body: unknown, csrf?: string, method = 'POST'): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-AASP-Client': 'web' }

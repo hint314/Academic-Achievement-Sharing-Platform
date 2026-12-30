@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { subjectPath } from '../subjects'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { get, type Statistics } from '../api'
 
 const props = defineProps<{
@@ -45,12 +44,25 @@ watch(keyword, (text, _, cleanup) => {
 })
 const domain = ref('')
 const subject = ref(''), branch = ref('')
-const classified = computed(() => props.options.map(item => {
-  const [group, discipline, direction] = subjectPath(item.label)
+// 分类表只在展开面板或回显已选领域时加载，失败时按原始名称平铺。
+const classify = shallowRef<typeof import('../subjects').subjectPath>()
+const catalogFailed = ref(false)
+watch(() => props.expanded || !!props.selected.length, async needed => {
+  if (!needed || classify.value) return
+  try {
+    classify.value = (await import('../subjects')).subjectPath
+    catalogFailed.value = false
+  } catch {
+    catalogFailed.value = true
+  }
+}, { immediate: true })
+const catalogPending = computed(() => !classify.value && !catalogFailed.value)
+const classified = computed(() => catalogPending.value ? [] : props.options.map(item => {
+  const [group, discipline, direction] = classify.value?.(item.label) ?? ['其他学科', '未分类', '其他主题']
   return { ...item, group, discipline, direction }
 }))
 const domains = computed(() => [...new Set(classified.value.map(row => row.group))])
-const grouped = computed(() => domains.value.length > 1 || domains.value[0] !== '其他学科')
+const grouped = computed(() => domains.value.some(name => name !== '其他学科'))
 const subjects = computed(() => [...new Set(classified.value.filter(row => row.group === domain.value).map(row => row.discipline))])
 const branches = computed(() => [...new Set(classified.value.filter(row =>
   row.group === domain.value && row.discipline === subject.value).map(row => row.direction))])
@@ -156,7 +168,7 @@ function handleKey(event: KeyboardEvent) {
           {{ complete ? '取消全选' : '全选此方向' }}（{{ matches.length }}）
         </button>
       </div>
-      <p v-if="state === 'loading'" role="status">正在加载领域…</p>
+      <p v-if="state === 'loading' || (state === 'ready' && catalogPending)" role="status">正在加载领域…</p>
       <p v-else-if="state === 'error'" role="status">
         领域列表加载失败，已选条件仍然有效。
         <button type="button" class="text-button" @click="emit('retry')">重试加载领域</button>
@@ -164,6 +176,7 @@ function handleKey(event: KeyboardEvent) {
       <p v-else-if="checking && !matches.length" role="status">正在查找领域…</p>
       <p v-else-if="lookupFailed && !matches.length" role="status">目录暂时不可用，请重新输入。</p>
       <p v-else-if="keyword.trim() && !matches.length" role="status">暂无匹配领域</p>
+      <p v-if="catalogFailed && state === 'ready'" role="status">分类暂不可用，仍可按领域名称查找。</p>
       <div ref="list" class="choices">
         <label v-for="item in matches.slice(0, limit)" :key="item.key">
           <input type="checkbox" :checked="selected.includes(item.key)" @change="toggle(item.key)">

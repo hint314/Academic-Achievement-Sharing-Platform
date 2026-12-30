@@ -3,8 +3,8 @@ import { get, type Achievement } from './api'
 type Page = { items: Achievement[]; total: number; partial?: boolean }
 
 // 线上接口只接受单年。按年份顺序逐段取数，跨年时补齐当前页，不把当前页的命中数当成全库总数。
-export async function searchPage(params: URLSearchParams, current: () => boolean): Promise<Page> {
-  const read = (query: URLSearchParams) => get<Page>('/achievements?' + query)
+export async function searchPage(params: URLSearchParams, signal: AbortSignal): Promise<Page> {
+  const read = (query: URLSearchParams) => get<Page>('/achievements?' + query, signal)
   if (!params.has('year_from') && !params.has('year_to')) return read(params)
   const start = Number(params.get('year_from'))
   const end = Number(params.get('year_to'))
@@ -32,7 +32,7 @@ export async function searchPage(params: URLSearchParams, current: () => boolean
   if (first == null) return { items, total }
   const from = order === 1 ? Math.max(first, start) : Math.min(first, end)
   const last = order === 1 ? end : start
-  for (let year = from; year >= start && year <= end && current(); year += order) {
+  for (let year = from; year >= start && year <= end && !signal.aborted; year += order) {
     query.set('year', String(year))
     query.set('page', '1')
     let result = await read(query)
@@ -43,7 +43,7 @@ export async function searchPage(params: URLSearchParams, current: () => boolean
     }
     if (items.length === size) return { items, total, partial: year !== last }
     let page = Math.floor(offset / size) + 1
-    while (items.length < size && offset < result.total && current()) {
+    while (items.length < size && offset < result.total && !signal.aborted) {
       if (page > 1) {
         query.set('page', String(page))
         result = await read(query)

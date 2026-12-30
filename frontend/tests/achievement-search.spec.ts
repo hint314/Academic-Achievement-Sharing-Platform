@@ -123,6 +123,17 @@ test('多领域链接刷新和翻页保留并集，移除一项后只查剩余�
 })
 
 test('慢请求返回时保留最新筛选的结果', async ({ page }) => {
+  // 模拟传输层忽略取消信号，仍要保证迟到的旧结果不能覆盖新条件。
+  await page.addInitScript(() => {
+    const original = window.fetch
+    window.fetch = (input, init) => {
+      const url = new URL(String(input), location.origin)
+      if (url.pathname === '/api/achievements' && url.searchParams.get('q') === '旧条件') {
+        return original(input, { ...init, signal: undefined })
+      }
+      return original(input, init)
+    }
+  })
   await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
   await page.route('**/api/statistics', route => route.fulfill({ status: 503 }))
   let release!: () => void
@@ -199,7 +210,9 @@ for (const width of [390, 768, 1366]) {
     await page.reload()
     await expect(selected).toContainText('人工智能 #4100')
     await page.getByRole('link', { name: item.title }).click()
-    await expect(page.getByRole('heading', { name: item.title })).toBeVisible()
+    // 列表里同名的二级标题仍可能可见，等详情路由和一级标题都就绪再返回。
+    await expect(page).toHaveURL(/\/achievements\/17\?/)
+    await expect(page.getByRole('heading', { level: 1, name: item.title })).toBeVisible()
     await page.goBack()
     await expect(page).toHaveURL(/field_id=4099&field_id=4100$/)
     await expect(selected).toContainText('人工智能 #4099')
