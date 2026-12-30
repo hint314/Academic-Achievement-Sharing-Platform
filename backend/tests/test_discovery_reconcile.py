@@ -122,3 +122,23 @@ def test_same_values(cached):
     assert not current()
     job.reconcile(db.engine(), cached, version(cached))
     assert snapshots(cached)[1:] == original[1:] and current()
+
+
+def test_mixed_type_order(cached):
+    from test_public_chain import ingest, work_fixture
+
+    for kind in ('award', 'project', 'patent'):
+        work = work_fixture.__wrapped__()
+        assert ingest(work) == 'published'
+        with db.engine().begin() as conn:
+            a = cached['achievement']
+            conn.execute(update(a).where(a.c.title == work['title']).values(
+                achievement_type=kind, synthetic=False))
+    rev = version(cached)
+    job.reconcile(db.engine(), cached)
+    assert not current()
+    job.reconcile(db.engine(), cached, rev)
+    assert current()
+    dim = cached['discovery_dimension']
+    with db.engine().connect() as conn:
+        assert sorted(conn.scalars(select(dim.c.achievement_type))) == ['award', 'paper', 'patent', 'project']
